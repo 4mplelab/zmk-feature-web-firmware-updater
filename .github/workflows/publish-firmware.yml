@@ -8,7 +8,9 @@
 #     with:
 #       product: lism            # the name the firmware reports (CONFIG_ZMK_WEB_FIRMWARE_UPDATER_PRODUCT)
 #
-# Needs Settings → Pages → Source: GitHub Actions in the calling repository. Only the newest release is on Pages.
+# Needs, in the calling repository: Settings → Pages → Source: GitHub Actions, and the release tags (e.g. v*) allowed
+# under Settings → Environments → github-pages → Deployment branches and tags (GitHub allows only main at first).
+# Only the newest release is on Pages.
 name: Publish the firmware for the update page
 
 on:

@@ -167,8 +167,11 @@ include:
 ```
 
 > [!IMPORTANT]
-> リポジトリの **Settings → Pages → Source** を **GitHub Actions** にしてください。
-> これをしないと公開の job が失敗し、ファームウェア更新ページから最新の FW が見つかりません。
+> リポジトリの設定を 2 つ変えてください。どちらかが欠けると公開の job が失敗し、ファームウェア更新ページから最新の FW が見つかりません。
+>
+> 1. **Settings → Pages → Source** を **GitHub Actions** にする
+> 2. **Settings → Environments → github-pages → Deployment branches and tags** に、リリースのタグ（例：`v*`）を足す
+>    - 1 をすると、GitHub は main ブランチからの公開だけを許します。リリースはタグから動くので、タグも許す必要があります
 
 公開先は、ビルドしたリポジトリが自動で設定されます。何も設定しなくて構いません（フォークしたら、そのフォークが公開先になります）。
 
