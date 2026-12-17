@@ -34,6 +34,7 @@ import {
   type ReadyFirmware,
   type Side,
   isMac,
+  upToDate,
 } from "./core/web-firmware-updater";
 import { SOFTDEVICE_NAME } from "./core/serial-dfu";
 import { Updater, type UpdatePlan } from "./core/updater";
@@ -340,6 +341,8 @@ function Keyboard({
         )
       : "";
 
+  // Every half already runs the newest version: the button writes it again (to repair a half), quietly.
+  const allLatest = !!central && upToDate(kb.halves, manifest?.tag, !!other);
   return (
     <>
       <section className="card">
@@ -393,11 +396,11 @@ function Keyboard({
             <p className="notice warn narrow">{blocked}</p>
           ) : (
             <button
-              className="primary wide"
+              className={allLatest ? "wide" : "primary wide"}
               disabled={!manifest || !central}
               onClick={() => update(false)}
             >
-              {t("最新にする")}
+              {allLatest ? t("もう一度書き込む") : t("最新にする")}
             </button>
           )}
         </div>
@@ -409,6 +412,12 @@ function Keyboard({
           </p>
         )}
         <p className="muted small rule">
+          {allLatest && (
+            <>
+              {other ? t("両手とも最新です。") : t("最新です。")}
+              <br />
+            </>
+          )}
           {other && central
             ? t`USB でつないで、${sideName(central.side)} → ${sideName(other)}の順に書き込みます。キーボードのボタンを押す必要はありません。`
             : t(

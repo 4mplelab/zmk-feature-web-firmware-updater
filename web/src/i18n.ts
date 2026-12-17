@@ -43,6 +43,9 @@ const en: Record<string, string> = {
   見つかりません: "Not found",
   公開先: "From",
   最新にする: "Update",
+  もう一度書き込む: "Write it again",
+  "両手とも最新です。": "Both halves are up to date.",
+  "最新です。": "Up to date.",
   "Studio のロックを解除すると、更新できます。キーボードで解除のキーを押してください。":
     "Unlock Studio to update: press the unlock key on the keyboard.",
   "USB でつないで、{0} → {1}の順に書き込みます。キーボードのボタンを押す必要はありません。":

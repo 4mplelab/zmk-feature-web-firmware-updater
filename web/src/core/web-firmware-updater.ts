@@ -482,3 +482,16 @@ export function isMac(): boolean {
     n.userAgentData?.platform ?? n.platform ?? n.userAgent ?? ""
   );
 }
+
+/** Every half (both of a split keyboard, read) runs `tag`. */
+export function upToDate(
+  halves: HalfInfo[],
+  tag: string | undefined,
+  split: boolean
+): boolean {
+  return (
+    !!tag &&
+    halves.length === (split ? 2 : 1) &&
+    halves.every((h) => h.version === tag)
+  );
+}

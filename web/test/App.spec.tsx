@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import App, { Compare } from "../src/App";
+import { upToDate } from "../src/core/web-firmware-updater";
 
 test("the demo: both halves, the newest version, and an update to the end", async () => {
   jest.useFakeTimers();
@@ -105,4 +106,25 @@ test("the other half's version: a warning only when the central should have rela
   expect(shown(undefined).warn).toBe(true); // an older firmware: as before
   expect(shown(false).warn).toBe(false);
   expect(shown(false).text).toMatch(/USB/);
+});
+
+test("up to date only when every half runs the newest version", () => {
+  const half = (
+    side: "left" | "right" | "unibody",
+    version: string,
+    source: number
+  ) => ({
+    side,
+    version,
+    compat: 1,
+    source,
+  });
+  const both = [half("right", "v2", 0), half("left", "v2", 1)];
+  expect(upToDate(both, "v2", true)).toBe(true);
+  expect(
+    upToDate([half("right", "v2", 0), half("left", "v1", 1)], "v2", true)
+  ).toBe(false);
+  expect(upToDate([half("right", "v2", 0)], "v2", true)).toBe(false); // the other half unread
+  expect(upToDate([half("unibody", "v2", 0)], "v2", false)).toBe(true);
+  expect(upToDate(both, undefined, true)).toBe(false);
 });
