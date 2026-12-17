@@ -35,16 +35,13 @@ on:
         default: ""
 
 jobs:
-  pages:
-    name: Publish to GitHub Pages
+  # Two jobs, as GitHub's own Pages workflows do: the deploy step looks up the site's artifact through the API, which
+  # may not list an artifact uploaded moments before in the same job.
+  site:
+    name: Lay out the site
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}firmware.json
     steps:
       - name: Checkout the keyboard's repository
         uses: actions/checkout@v4
@@ -67,5 +64,17 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
+  pages:
+    name: Publish to GitHub Pages
+    needs: site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}firmware.json
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v4
