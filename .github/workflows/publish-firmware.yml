@@ -1,0 +1,71 @@
+# Publishes a release's firmware for the update page: firmware.json and the .uf2 files, on the calling repository's
+# GitHub Pages. Call it from a zmk-config repository's release workflow, after ZMK's build-user-config:
+#
+#   pages:
+#     needs: build
+#     permissions: {contents: read, pages: write, id-token: write}
+#     uses: 4mplelab/zmk-feature-web-firmware-updater/.github/workflows/publish-firmware.yml@main
+#     with:
+#       product: lism            # the name the firmware reports (CONFIG_ZMK_WEB_FIRMWARE_UPDATER_PRODUCT)
+#
+# Needs Settings → Pages → Source: GitHub Actions in the calling repository. Only the newest release is on Pages.
+name: Publish the firmware for the update page
+
+on:
+  workflow_call:
+    inputs:
+      product:
+        description: The keyboard's name, as its firmware reports it
+        required: true
+        type: string
+      artifact:
+        description: The build artifact with the .uf2 files
+        required: false
+        type: string
+        default: firmware
+      tag:
+        description: The version to publish (default the pushed tag)
+        required: false
+        type: string
+        default: ""
+      licenses:
+        description: A file of the calling repository to publish beside the firmware (e.g. THIRD-PARTY-LICENSES.txt)
+        required: false
+        type: string
+        default: ""
+
+jobs:
+  pages:
+    name: Publish to GitHub Pages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}firmware.json
+    steps:
+      - name: Checkout the keyboard's repository
+        uses: actions/checkout@v4
+      - name: Checkout zmk-feature-web-firmware-updater (the layout script)
+        uses: actions/checkout@v4
+        with:
+          repository: 4mplelab/zmk-feature-web-firmware-updater
+          path: .zmk-feature-web-firmware-updater
+      - name: Download the firmware
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          path: dist
+      - name: Lay out the site
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          PRODUCT: ${{ inputs.product }}
+          LICENSES: ${{ inputs.licenses }}
+        run: python3 .zmk-feature-web-firmware-updater/scripts/firmware_pages.py dist site "$TAG" "$PRODUCT" $LICENSES
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

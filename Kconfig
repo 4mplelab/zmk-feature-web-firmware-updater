@@ -1,0 +1,105 @@
+config ZMK_WEB_FIRMWARE_UPDATER
+    bool "Update the firmware from a browser over USB"
+    depends on ZMK_CUSTOM_SETTINGS && (ZMK_CUSTOM_SETTINGS_STUDIO_RPC || ZMK_CUSTOM_SETTINGS_SPLIT_RPC_RELAY)
+    help
+      Lets a web page (this module's web/, or an app using its parts) update
+      this keyboard's firmware over USB. Each half registers read-only custom
+      settings under "simplelab__web_fw_updater" (info, features, product,
+      bootloader, source) and a bootloader_request setting that reboots it
+      into the bootloader's serial DFU mode (Studio unlock needed). The
+      peripheral half also answers on a small USB serial port
+      (ZMK_WEB_FIRMWARE_UPDATER_USB_WINDOW).
+
+if ZMK_WEB_FIRMWARE_UPDATER
+
+config ZMK_WEB_FIRMWARE_UPDATER_COMPAT
+    int "Split compatibility number"
+    default 1
+    help
+      Raise this only when what the halves exchange changes (split transport,
+      relay payloads...). The web page warns strongly when the halves report
+      different numbers, and only softly when just the versions differ.
+
+config ZMK_WEB_FIRMWARE_UPDATER_USB_WINDOW
+    bool "Answer on a USB serial port (peripheral half)"
+    default y
+    depends on $(dt_chosen_enabled,zmk-web-firmware-updater-uart)
+    select UART_INTERRUPT_DRIVEN
+    help
+      For a half without Studio: the page writes "zfu1 info" and gets the
+      half's info with a nonce, then "zfu1 boot <nonce>" or
+      "zfu1 wipe <nonce>" reboots it into the bootloader (wipe: erase the
+      settings first). The nonce works once, for 10 s. Lines not starting
+      with "zfu1 " get no answer. Add the web-firmware-updater-usb snippet to make the
+      port.
+
+choice ZMK_WEB_FIRMWARE_UPDATER_SOURCE
+    prompt "Where the newest firmware is published"
+    default ZMK_WEB_FIRMWARE_UPDATER_SOURCE_GITHUB_PAGES
+
+config ZMK_WEB_FIRMWARE_UPDATER_SOURCE_GITHUB_PAGES
+    bool "GitHub Pages of a repository (gh:owner/repo)"
+    help
+      The page reads https://<owner>.github.io/<repo>/firmware.json. The
+      repository is ZMK_WEB_FIRMWARE_UPDATER_REPO, else the one GitHub Actions builds
+      (GITHUB_REPOSITORY), else the origin remote of the zmk-config checkout.
+
+config ZMK_WEB_FIRMWARE_UPDATER_SOURCE_URL
+    bool "A URL (url:https://...)"
+    help
+      The page reads <ZMK_WEB_FIRMWARE_UPDATER_URL>/firmware.json. The list and the
+      .uf2 files must be on that same site, over https, with CORS.
+
+config ZMK_WEB_FIRMWARE_UPDATER_SOURCE_NONE
+    bool "Do not report one"
+
+endchoice
+
+config ZMK_WEB_FIRMWARE_UPDATER_REPO
+    string "GitHub repository of the firmware (owner/repo)"
+    default ""
+    depends on ZMK_WEB_FIRMWARE_UPDATER_SOURCE_GITHUB_PAGES
+    help
+      Empty: found at build time (see ZMK_WEB_FIRMWARE_UPDATER_SOURCE_GITHUB_PAGES).
+
+config ZMK_WEB_FIRMWARE_UPDATER_URL
+    string "URL of the folder with firmware.json"
+    default ""
+    depends on ZMK_WEB_FIRMWARE_UPDATER_SOURCE_URL
+
+config ZMK_WEB_FIRMWARE_UPDATER_SIDE
+    string "Name of this half (left / right)"
+    default ""
+    help
+      Empty: "unibody" without split, else from the shield name ending in
+      _left or _right. The build stops when it cannot tell.
+
+config ZMK_WEB_FIRMWARE_UPDATER_PRODUCT
+    string "Name of the keyboard"
+    default ""
+    help
+      Matched against firmware.json's product, so the page never writes
+      another keyboard's firmware. Empty: the shield name without _left /
+      _right.
+
+config ZMK_WEB_FIRMWARE_UPDATER_FEATURES
+    string "What this firmware can do (comma-separated)"
+    default ""
+    help
+      Names the keyboard's own app can check before showing a setting, e.g.
+      "rip-alt". The module adds "zfu1" (this module's protocol) first.
+
+config ZMK_WEB_FIRMWARE_UPDATER_BOOTLOADER
+    string "Bootloader kind"
+    default "adafruit-nrf52"
+    help
+      Tells the page how to write: adafruit-nrf52 is the Adafruit nRF52
+      bootloader's serial DFU (nice!nano, XIAO nRF52840, Feather...).
+
+config ZMK_WEB_FIRMWARE_UPDATER_DFU_MAGIC
+    hex "GPREGRET value that starts the bootloader's serial DFU"
+    default 0x4e
+    help
+      0x4E: Adafruit nRF52 bootloader, serial (CDC) only, without the drive.
+
+endif

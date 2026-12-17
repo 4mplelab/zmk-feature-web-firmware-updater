@@ -1,0 +1,15 @@
+version: v2
+inputs:
+  # zmk-feature-custom-settings' protocol (copied from cormoran/zmk-feature-custom-settings): the module's settings
+  # are read and written through it.
+  - directory: proto
+plugins:
+  - local: protoc-gen-ts_proto
+    opt:
+      - outputServices=false
+      - outputJsonMethods=false
+      - outputClientImpl=false
+      - useExactTypes=false
+      - esModuleInterop=true
+      - enumsAsLiterals=true
+    out: src/proto

@@ -1,0 +1,4 @@
+name: web-firmware-updater-usb
+append:
+  EXTRA_CONF_FILE: web-firmware-updater-usb.conf
+  EXTRA_DTC_OVERLAY_FILE: web-firmware-updater-usb.overlay

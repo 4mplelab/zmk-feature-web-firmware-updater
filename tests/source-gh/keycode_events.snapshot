@@ -1,0 +1,3 @@
+cormoran_custom_settings, Security: Unsecured
+simplelab__web_fw_updater, Security: Unsecured
+info=side=unibody;version=*;compat=1 features=zfu1 product=native_sim bootloader=adafruit-nrf52 source=gh:owner/repo

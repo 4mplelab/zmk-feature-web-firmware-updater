@@ -1,0 +1,15 @@
+/*
+ * USB serial port for zmk-feature-web-firmware-updater's window ("zfu1 info", "zfu1 boot <nonce>"...),
+ * for a half without Studio (the peripheral).
+ */
+/ {
+    chosen {
+        zmk-web-firmware-updater-uart = &web_firmware_updater_usb_uart;
+    };
+};
+
+&zephyr_udc0 {
+    web_firmware_updater_usb_uart: web_firmware_updater_usb_uart {
+        compatible = "zephyr,cdc-acm-uart";
+    };
+};

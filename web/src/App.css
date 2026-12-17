@@ -1,0 +1,499 @@
+.page {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 32px max(16px, env(safe-area-inset-left, 0px)) 48px
+    max(16px, env(safe-area-inset-right, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.top h1 {
+  margin: 4px 0 4px;
+  font-size: 24px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--help);
+}
+.eyebrow {
+  margin: 0;
+  font: 700 11px/1.4 var(--font);
+  letter-spacing: 0.2em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.lang {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.lang button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 5px 12px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.lang button.on {
+  background: var(--text);
+  color: var(--ground);
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 22px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+@media (max-width: 560px) {
+  .card {
+    padding: 18px 16px;
+  }
+}
+.card h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.section-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: var(--muted);
+}
+.section-label::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.row.end {
+  justify-content: flex-end;
+}
+.row.between {
+  justify-content: space-between;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: var(--help);
+  line-height: 1.6;
+}
+.mono {
+  font-family: var(--mono);
+}
+.error {
+  color: var(--danger);
+  margin: 0;
+  font-size: 13px;
+}
+.card p,
+.modal p {
+  margin: 0;
+}
+.rule {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.narrow {
+  max-width: 300px;
+}
+
+/* Warnings: yellow, a thin outline and a mark, never red. */
+.notice {
+  margin: 0;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.notice.warn {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-line);
+}
+.notice.warn::before {
+  content: "!";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-right: 8px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: -2px;
+}
+.notice.warn.strong {
+  font-weight: 700;
+}
+
+button {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 7px 16px;
+  cursor: pointer;
+  font-size: 13px;
+}
+button:hover:not(:disabled) {
+  border-color: var(--text);
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+button:focus-visible,
+summary:focus-visible,
+.file:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* The main action: ink, as in Keeb Studio. */
+button.primary {
+  background: var(--text);
+  color: var(--ground);
+  border-color: var(--text);
+  font-weight: 700;
+}
+button.wide {
+  min-width: 240px;
+  padding: 10px 24px;
+}
+button.ghost {
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+button.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+button.danger:hover:not(:disabled) {
+  background: var(--danger);
+  color: #fff;
+}
+button.danger.solid {
+  background: var(--danger);
+  color: #fff;
+}
+
+/* Chips light up softly in their tone, as Keeb Studio's (.chip / .glow in its tokens.css). */
+.chip {
+  --chip: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  border-radius: 999px;
+  padding: 1px 10px;
+  font-size: 11px;
+  line-height: 1.6;
+  font-weight: 500;
+  border: 1px solid color-mix(in srgb, var(--chip) 35%, transparent);
+  background: color-mix(in srgb, var(--chip) 9%, var(--panel));
+  color: color-mix(in srgb, var(--chip) 72%, var(--text));
+  box-shadow: 0 0 10px -2px color-mix(in srgb, var(--chip) 30%, transparent);
+}
+.chip:not(.ok):not(.warn):not(.danger):not(.now) {
+  box-shadow: none;
+}
+.chip.ok {
+  --chip: #2fa35a;
+}
+.chip.warn {
+  --chip: #d49a12;
+}
+.chip.danger {
+  --chip: #e0453f;
+}
+.chip.now {
+  --chip: var(--accent);
+}
+
+.halves {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.halves.n1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 560px) {
+  .halves {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.half {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--ground);
+  min-width: 0;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.half-head,
+.half-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.half-foot strong {
+  font-size: 14px;
+}
+.label {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+.version {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.half.step.wait {
+  opacity: 0.5;
+}
+/* The half being worked on glows a little, in the accent. */
+.half.step.now {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 1px var(--accent),
+    0 0 18px var(--accent-soft);
+}
+
+.kb {
+  width: 100%;
+  max-width: 220px;
+  height: auto;
+  margin: 0 auto;
+  display: block;
+}
+.kb-case {
+  fill: var(--panel);
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+.kb-key {
+  fill: var(--ground);
+  stroke: var(--line);
+}
+.kb.now .kb-key {
+  stroke: var(--accent);
+}
+.kb.done .kb-key {
+  fill: var(--ok-soft);
+  stroke: var(--ok);
+}
+
+.bar {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--line);
+  overflow: hidden;
+}
+.bar div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s;
+}
+.half.step.done .bar div {
+  background: var(--ok);
+}
+
+.latest {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.tag {
+  margin: 2px 0;
+  font: 700 30px/1.2 var(--mono);
+}
+
+.extras {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 4px;
+}
+.more summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.more.danger summary {
+  color: var(--danger);
+  font-weight: 400;
+}
+.more.quiet summary {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: var(--help);
+}
+.more-body {
+  margin-top: 10px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+  font-size: 13px;
+}
+.more-body p {
+  margin: 0;
+}
+.files {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.file {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  background: var(--panel);
+  min-width: 0;
+  position: relative;
+}
+.file:hover {
+  border-color: var(--text);
+}
+.file input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.file .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 10;
+}
+.modal {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 26px 30px;
+  width: 100%;
+  max-width: 580px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+}
+.modal h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+.message {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-size: 13px;
+  background: var(--ground);
+}
+
+.foot {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  color: var(--muted);
+  font-size: var(--help);
+  padding-top: 8px;
+}
+.foot a {
+  color: inherit;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar div,
+  .half {
+    transition: none;
+  }
+}
+
+/* An icon-only button: no frame, a light ground under the pointer (as Keeb Studio's header). */
+button.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+button.icon:hover {
+  background: var(--ground);
+  color: var(--text);
+}

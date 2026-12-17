@@ -1,0 +1,19 @@
+include:
+  # Without the module: nothing of it is built.
+  - artifact: web_firmware_updater_disabled
+    board: xiao_ble//zmk
+    shield: tester_xiao
+
+  # A unibody keyboard or a split central: the settings over Studio, no USB window.
+  - artifact: web_firmware_updater_central
+    board: xiao_ble//zmk
+    shield: tester_xiao
+    cmake-args: -DCONFIG_ZMK_STUDIO=y -DCONFIG_ZMK_CUSTOM_SETTINGS=y -DCONFIG_ZMK_CUSTOM_SETTINGS_STUDIO_RPC=y -DCONFIG_ZMK_WEB_FIRMWARE_UPDATER=y -DCONFIG_ZMK_WEB_FIRMWARE_UPDATER_REPO="owner/repo"
+    snippet: studio-rpc-usb-uart
+
+  # A half without Studio (as a split peripheral): the USB window from the web-firmware-updater-usb snippet.
+  - artifact: web_firmware_updater_window
+    board: xiao_ble//zmk
+    shield: tester_xiao
+    cmake-args: -DCONFIG_ZMK_STUDIO=y -DCONFIG_ZMK_CUSTOM_SETTINGS=y -DCONFIG_ZMK_CUSTOM_SETTINGS_STUDIO_RPC=y -DCONFIG_ZMK_WEB_FIRMWARE_UPDATER=y -DCONFIG_ZMK_WEB_FIRMWARE_UPDATER_SOURCE_NONE=y
+    snippet: web-firmware-updater-usb

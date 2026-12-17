@@ -1,0 +1,108 @@
+import { render, screen, fireEvent, act } from "@testing-library/react";
+import App, { Compare } from "../src/App";
+
+test("the demo: both halves, the newest version, and an update to the end", async () => {
+  jest.useFakeTimers();
+  render(<App />);
+  fireEvent.click(
+    screen.getByText(/キーボードなしで試す|Try without a keyboard/)
+  );
+  expect(screen.getByText("v1.0.0")).toBeInTheDocument();
+  expect(screen.getByText("v0.9.0")).toBeInTheDocument();
+  // The halves differ: a warning (yellow), not an error.
+  expect(
+    screen.getByText(/左右の版が違います|different versions/).className
+  ).toContain("warn");
+  expect(screen.getByText("v1.1.0")).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", { name: /^最新にする$|^Update$/ })
+  );
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(3000);
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: /許可して続ける|Allow and continue/ })
+  );
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(5000);
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: /をつないだ$|connected$/ })
+  );
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(8000);
+  });
+  expect(
+    screen.getByText(/v1.1.0にしました|Updated to v1.1.0/)
+  ).toBeInTheDocument();
+  jest.useRealTimers();
+});
+
+test("erasing the settings asks first", () => {
+  render(<App />);
+  fireEvent.click(
+    screen.getByText(/キーボードなしで試す|Try without a keyboard/)
+  );
+  fireEvent.click(
+    screen.getByText(
+      /設定をすべて消して最新にする|Erase all settings and update/
+    )
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: /^設定を消して最新にする$|^Erase and update$/,
+    })
+  );
+  expect(
+    screen.getByText(
+      /設定を消して最新にしますか？|Erase the settings and update\?/
+    )
+  ).toBeInTheDocument();
+});
+
+test("the update goes on when the keyboard's screen goes away (the connected half reboots)", async () => {
+  jest.useFakeTimers();
+  render(<App />);
+  fireEvent.click(
+    screen.getByText(/キーボードなしで試す|Try without a keyboard/)
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: /^最新にする$|^Update$/ })
+  );
+  // As when the connection ends: the keyboard's screen is gone.
+  fireEvent.click(screen.getByRole("button", { name: /^切断$|^Disconnect$/ }));
+  expect(screen.queryByText("v0.9.0")).toBeNull();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(3000);
+  });
+  expect(
+    screen.getByRole("button", { name: /許可して続ける|Allow and continue/ })
+  ).toBeInTheDocument();
+  jest.useRealTimers();
+});
+
+test("the other half's version: a warning only when the central should have relayed it", () => {
+  const right = (relay?: boolean) => ({
+    side: "right" as const,
+    version: "v1",
+    compat: 1,
+    source: 0,
+    ...(relay === undefined ? {} : { relay }),
+  });
+  const shown = (relay?: boolean) => {
+    const { container, unmount } = render(
+      <Compare halves={[right(relay)]} central={right(relay)} other="left" />
+    );
+    const p = container.querySelector("p");
+    const out = {
+      warn: !!p?.classList.contains("warn"),
+      text: p?.textContent ?? "",
+    };
+    unmount();
+    return out;
+  };
+  expect(shown(true).warn).toBe(true);
+  expect(shown(undefined).warn).toBe(true); // an older firmware: as before
+  expect(shown(false).warn).toBe(false);
+  expect(shown(false).text).toMatch(/USB/);
+});
