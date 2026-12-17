@@ -11,6 +11,7 @@ import {
   parseInfo,
   parseWindowReply,
   isMac,
+  localDate,
   readKeyboard,
   requestBootloader,
   sourceFolder,
@@ -128,11 +129,18 @@ describe("what a half reports", () => {
       bootloader: [{ source: 0, text: "adafruit-nrf52" }],
       source: [{ source: 0, text: "gh:4mplelab/zmk-config-LisM" }],
     };
+    let lists = 0;
     const settings: FwSettings = {
-      list: async (key) => values[key] ?? [],
+      list: async (key) => {
+        lists++;
+        return Object.entries(values)
+          .filter(([k]) => key === undefined || k === key)
+          .flatMap(([k, items]) => items.map((v) => ({ key: k, ...v })));
+      },
       write: async () => {},
     };
     const kb = await readKeyboard(settings);
+    expect(lists).toBe(1); // every key in one request
     expect(kb.halves.map((h) => h.side)).toEqual(["right", "left"]);
     expect(kb.central?.side).toBe("right");
     expect(kb.features).toEqual(["zfu1", "rip-alt"]);
@@ -146,9 +154,15 @@ describe("what a half reports", () => {
   test("a list without the connected half is read again", async () => {
     let calls = 0;
     const settings: FwSettings = {
-      list: async (key) =>
-        key === "info" && ++calls > 1
-          ? [{ source: 0, text: "side=right;version=v9;compat=1;relay=1" }]
+      list: async () =>
+        ++calls > 1
+          ? [
+              {
+                key: "info",
+                source: 0,
+                text: "side=right;version=v9;compat=1;relay=1",
+              },
+            ]
           : [],
       write: async () => {},
     };
@@ -482,4 +496,12 @@ describe("the steps (demo, nothing written)", () => {
     expect(u.peripheral).toBeNull();
     expect(u.step.at).toBe("done");
   });
+});
+
+test("a UTC time is shown as the viewer's own day", () => {
+  const iso = "2026-12-17T18:15:39Z";
+  const d = new Date(iso);
+  const want = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  expect(localDate(iso)).toBe(want);
+  expect(localDate("not a date")).toBe("not a date");
 });

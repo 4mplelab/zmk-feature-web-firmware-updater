@@ -36,10 +36,11 @@ export interface HalfInfo {
 
 /**
  * Reading and writing the module's custom settings, as the app's Studio connection does it. list: every half's value
- * of one key (the central's at once, a peripheral's through the split relay); write: one half's int32 value.
+ * of one key, or of every key when none is given (one request: the central's at once, a peripheral's through the split
+ * relay); write: one half's int32 value.
  */
 export interface FwSettings {
-  list(key: string): Promise<{ source: number; text: string }[]>;
+  list(key?: string): Promise<{ key: string; source: number; text: string }[]>;
   write(key: string, source: number, value: number): Promise<void>;
 }
 
@@ -100,37 +101,35 @@ export async function readKeyboard(
   retries = 2,
   retryMs = 500
 ): Promise<KeyboardFw> {
-  const one = async (key: string) =>
-    (await settings.list(key).catch(() => [])).find(
-      (v) => v.source === SOURCE_LOCAL
-    )?.text ?? "";
-  const readHalves = async () =>
-    (await settings.list("info"))
+  // Every key in one list: each list waits for the other half's items to come through the relay, so reading the keys
+  // one by one took seconds.
+  let all = await settings.list();
+  const halvesOf = (items: typeof all) =>
+    items
+      .filter((v) => v.key === "info")
       .map((v) => parseInfo(v.text, v.source))
       .filter((h): h is HalfInfo => !!h)
       .sort((a, b) => a.source - b.source);
-  let halves = await readHalves();
+  let halves = halvesOf(all);
   for (
     let i = 0;
     i < retries && !halves.some((h) => h.source === SOURCE_LOCAL);
     i++
   ) {
     await new Promise((r) => setTimeout(r, retryMs));
-    halves = await readHalves();
+    all = await settings.list();
+    halves = halvesOf(all);
   }
-  const [features, product, bootloader, source] = [
-    await one("features"),
-    await one("product"),
-    await one("bootloader"),
-    await one("source"),
-  ];
+  const one = (key: string) =>
+    all.find((v) => v.key === key && v.source === SOURCE_LOCAL)?.text ?? "";
+  const features = one("features");
   return {
     halves,
     central: halves.find((h) => h.source === SOURCE_LOCAL) ?? null,
     features: features ? features.split(",") : [],
-    product,
-    bootloader,
-    source,
+    product: one("product"),
+    bootloader: one("bootloader"),
+    source: one("source"),
   };
 }
 
@@ -494,4 +493,12 @@ export function upToDate(
     halves.length === (split ? 2 : 1) &&
     halves.every((h) => h.version === tag)
   );
+}
+
+/** "2026-12-17T18:15:39Z" → "2026-12-18": a date and time in UTC (GitHub, firmware.json) as the viewer's own day. */
+export function localDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }

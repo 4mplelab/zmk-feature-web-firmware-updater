@@ -35,6 +35,7 @@ import {
   type Side,
   isMac,
   upToDate,
+  localDate,
 } from "./core/web-firmware-updater";
 import { SOFTDEVICE_NAME } from "./core/serial-dfu";
 import { Updater, type UpdatePlan } from "./core/updater";
@@ -380,7 +381,7 @@ function Keyboard({
               {manifest === undefined
                 ? t("確かめています…")
                 : manifest
-                  ? manifest.published.slice(0, 10)
+                  ? localDate(manifest.published)
                   : folder
                     ? t("見つかりません")
                     : ""}

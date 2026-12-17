@@ -45,7 +45,7 @@ export function useFwSettings(): {
     if (!zmkApp || !subsystem || moduleIndex === undefined) return null;
     return {
       async list(key) {
-        const found: { source: number; text: string }[] = [];
+        const found: { key: string; source: number; text: string }[] = [];
         let finish: () => void = () => {};
         const done = new Promise<void>((resolve) => (finish = resolve));
         let quiet: ReturnType<typeof setTimeout> | undefined,
@@ -68,9 +68,13 @@ export function useFwSettings(): {
             )
               return;
             const item = s.setting;
-            if (item.customSubsystemIndex !== moduleIndex || item.key !== key)
+            if (
+              item.customSubsystemIndex !== moduleIndex ||
+              (key !== undefined && item.key !== key)
+            )
               return;
             found.push({
+              key: item.key ?? "",
               source: item.source ?? 0,
               text: item.value?.stringValue ?? "",
             });
@@ -82,7 +86,7 @@ export function useFwSettings(): {
             listSettings: {
               scope: {
                 customSubsystemIndex: moduleIndex,
-                key,
+                ...(key !== undefined ? { key } : {}),
                 source: SOURCE_ALL,
               },
               requireMeta: false,
