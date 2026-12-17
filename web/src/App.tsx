@@ -426,6 +426,10 @@ function Keyboard({
               )}
           <br />
           {t("設定（キーマップ・コンボなど）は残ります。")}
+          <br />
+          {t(
+            "はじめての更新では、途中でブラウザの一覧から選ぶ操作があります。書き込み中のキーボードは使えないので、マウスやほかのキーボードを用意してください。"
+          )}
         </p>
         {error && <p className="error">{error}</p>}
       </section>
@@ -872,8 +876,10 @@ function UpdateDialog({
   const { step, error, peripheral } = updater;
   const central = plan.central;
   const sides: Side[] = peripheral ? [central, peripheral] : [central];
+  // A stage that failed has stopped: 「やめる」 and 「もう一度」 show again (a failed write kept them hidden).
   const busy =
-    step.at === "prepare" || step.at === "reboot" || step.at === "write";
+    !error &&
+    (step.at === "prepare" || step.at === "reboot" || step.at === "write");
   const percent =
     step.at === "write" && step.progress
       ? Math.round((step.progress.sent / step.progress.total) * 100)
@@ -935,7 +941,7 @@ function UpdateDialog({
       <>
         {t`${sideName(central)}は終わりました。`}
         <br />
-        {t`${sideName(central)}のケーブルを外して、${sideName(step.side)}を USB でつなぎ、「${sideName(step.side)}をつないだ」を押してください。`}
+        {t`${sideName(central)}のケーブルを外して、${sideName(step.side)}を USB でつないでください。つなぐと自動で始まります（始まらないときは「${sideName(step.side)}をつないだ」を押してください）。`}
       </>
     ) : (
       <>

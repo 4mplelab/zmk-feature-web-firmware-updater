@@ -151,6 +151,8 @@ const PACKET_SIZE = 512,
 const PAGE_ERASE_MS = 89.7,
   PAGE_WRITE_MS = (PAGE_SIZE / 4) * 0.1;
 const ACK_TIMEOUT_MS = 1000;
+// Tries per packet before giving up (the bootloader itself retries its own packets 5 times).
+const SEND_ATTEMPTS = 4;
 
 /** The serial line, as much as serialDfu needs (a Web Serial port in the app, a fake in tests). */
 export interface DfuLine {
@@ -174,37 +176,59 @@ export async function serialDfu(
   wait: (ms: number) => Promise<void> = sleep
 ): Promise<void> {
   const init = initPacket(image);
-  let seq = 0;
+  let seq = 0,
+    first = true;
   let pending: number[] = [];
-  const awaitAck = async () => {
+  // The bootloader acks every packet with the sequence number it expects next (bootloader:
+  // hci_transport.c): one it already has, or a broken one, is dropped and answered the same way. So a
+  // packet is through when the ack names the one after it; else it is sent again (a lost packet or
+  // ack used to stop the write and leave the half in its bootloader). null: no ack in time.
+  const awaitAck = async (): Promise<number | null> => {
     // An ack is a 4-byte HCI header between two SLIP_END bytes; skip until two ends arrive.
     const deadline = Date.now() + ACK_TIMEOUT_MS;
     for (;;) {
-      const first = pending.indexOf(SLIP_END),
-        second = first < 0 ? -1 : pending.indexOf(SLIP_END, first + 1);
-      if (second > first + 1) {
-        pending = pending.slice(second + 1);
-        return;
+      const start = pending.indexOf(SLIP_END),
+        end = start < 0 ? -1 : pending.indexOf(SLIP_END, start + 1);
+      if (end > start + 1) {
+        const header = pending[start + 1];
+        pending = pending.slice(end + 1);
+        return (header >> 3) & 0x07;
       }
-      if (second === first + 1) {
-        pending = pending.slice(second);
+      if (end === start + 1) {
+        pending = pending.slice(end);
         continue;
       } // empty frame: the next frame starts here
       const left = deadline - Date.now();
-      if (left <= 0)
+      if (left <= 0) return null;
+      const chunk = await line.read(left);
+      if (chunk) pending.push(...chunk);
+    }
+  };
+  let packets = 0;
+  const send = async (payload: Uint8Array) => {
+    let next = (seq + 1) % 8;
+    packets++;
+    for (let attempt = 1; ; attempt++) {
+      await line.write(hciPacket(next, payload));
+      const ack = await awaitAck();
+      if (ack === (next + 1) % 8) {
+        seq = next;
+        first = false;
+        return;
+      }
+      // A half left in its bootloader by an earlier, broken write still counts from there: take its
+      // number (from the first ack only, so a stray ack later cannot skip a packet).
+      if (first && ack !== null) next = ack;
+      console.warn(
+        `[serial-dfu] packet ${packets}: ${ack === null ? "no ack" : `ack ${ack}, sent ${next}`} (attempt ${attempt})`
+      );
+      if (attempt >= SEND_ATTEMPTS)
         throw Error(
           t(
             "キーボードから応答がありません（書き込みモードになっているか確かめてください）"
           )
         );
-      const chunk = await line.read(left);
-      if (chunk) pending.push(...chunk);
     }
-  };
-  const send = async (payload: Uint8Array) => {
-    seq = (seq + 1) % 8;
-    await line.write(hciPacket(seq, payload));
-    await awaitAck();
   };
   const total = image.data.length;
   onProgress?.({ phase: "erase", sent: 0, total });

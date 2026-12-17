@@ -95,8 +95,10 @@ const en: Record<string, string> = {
   "{0}に書き込んでいます。ケーブルを抜かないでください。":
     "Writing the {0}. Do not unplug the cable.",
   "{0}は終わりました。": "The {0} is done.",
-  "{0}のケーブルを外して、{1}を USB でつなぎ、「{2}をつないだ」を押してください。":
-    "Unplug the {0}, connect the {1} over USB, and press “{2} connected”.",
+  "{0}のケーブルを外して、{1}を USB でつないでください。つなぐと自動で始まります（始まらないときは「{2}をつないだ」を押してください）。":
+    "Unplug the {0} and connect the {1} over USB. It starts by itself (if it does not, press “{2} connected”).",
+  "はじめての更新では、途中でブラウザの一覧から選ぶ操作があります。書き込み中のキーボードは使えないので、マウスやほかのキーボードを用意してください。":
+    "The first update asks you to choose from the browser's list partway through. The keyboard being written cannot be used then, so have a mouse or another keyboard at hand.",
   "{0}をつないだ": "{0} connected",
   許可して続ける: "Allow and continue",
   もう一度: "Try again",

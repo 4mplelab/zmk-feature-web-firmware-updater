@@ -79,7 +79,43 @@ export class Updater {
   private set(step: Step) {
     this.step = step;
     this.changed();
+    if (step.at === "plug" && !this.plan.demo) this.watchPlug(step.side);
   }
+
+  /**
+   * While the other half is awaited: starts it as soon as it is plugged in, when the browser already may use its port
+   * (an earlier update). No click: a keyboard that is also the pointing device cannot press 「…をつないだ」 then.
+   */
+  private watchPlug(side: Side) {
+    if (!("serial" in navigator)) return;
+    const timer = setInterval(async () => {
+      if (this.step.at !== "plug" || this.busy) return clearInterval(timer);
+      this.busy = true;
+      try {
+        for (const port of (await navigator.serial.getPorts()).filter((p) =>
+          portMatches(p, KEYBOARD_FILTERS)
+        )) {
+          const info = parseWindowReply(
+            await askWindow(port, WINDOW_INFO).catch(() => "")
+          );
+          if (
+            info?.side === side &&
+            (!info.product ||
+              !this.plan.product ||
+              info.product === this.plan.product)
+          ) {
+            clearInterval(timer);
+            if (this.step.at === "plug") void this.peripheralPlugged(port);
+            return;
+          }
+        }
+      } finally {
+        this.busy = false;
+      }
+    }, 1500);
+  }
+  /** A look for the plugged half is running (its ports are being asked). */
+  private busy = false;
 
   /** Runs one stage; on failure keeps it to try again. */
   private async run(stage: () => Promise<void>) {
