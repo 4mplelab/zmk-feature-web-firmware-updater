@@ -2,13 +2,13 @@
 
 [更新ページ](https://4mplelab.github.io/zmk-feature-web-firmware-updater/)のソースです。React + Vite。
 
-| 場所 | 中身 |
-| --- | --- |
-| `src/core/` | 画面を持たない部品（書き込み・確認・手順）。自分のアプリにはここをコピーする |
-| `src/App.tsx` | 画面 |
-| `src/useFwSettings.ts` | Studio の接続で、このモジュールの値を読み書きする |
-| `src/layout.ts` | 物理レイアウトから左右の図を作る |
-| `src/i18n.ts` | 英語の文言 |
+| 場所                   | 中身                                                                         |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| `src/core/`            | 画面を持たない部品（書き込み・確認・手順）。自分のアプリにはここをコピーする |
+| `src/App.tsx`          | 画面                                                                         |
+| `src/useFwSettings.ts` | Studio の接続で、このモジュールの値を読み書きする                            |
+| `src/layout.ts`        | 物理レイアウトから左右の図を作る                                             |
+| `src/i18n.ts`          | 英語の文言                                                                   |
 
 ```sh
 npm install

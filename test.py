@@ -62,7 +62,8 @@ class WestCommandsTests(unittest.TestCase):
                 "web_firmware_updater_disabled": ConfigAndDeviceTree(
                     config=[
                         'CONFIG_ZMK_KEYBOARD_NAME="Module Test"',
-                        "# CONFIG_ZMK_WEB_FIRMWARE_UPDATER is not set",
+                        # Off without custom settings: Kconfig does not even list the option.
+                        NotFound("CONFIG_ZMK_WEB_FIRMWARE_UPDATER=y"),
                     ],
                     device=["DT_COMPAT_HAS_OKAY_zmk_keymap"],
                 ),
