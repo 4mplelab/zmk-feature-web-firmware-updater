@@ -96,6 +96,34 @@ config ZMK_WEB_FIRMWARE_UPDATER_BOOTLOADER
       Tells the page how to write: adafruit-nrf52 is the Adafruit nRF52
       bootloader's serial DFU (nice!nano, XIAO nRF52840, Feather...).
 
+config ZMK_WEB_FIRMWARE_UPDATER_SELF_UPDATE
+    bool "Update without the bootloader (nRF52 with a QSPI flash)"
+    depends on SOC_SERIES_NRF52X && NORDIC_QSPI_NOR && XIP && ARCH_HAS_RAMFUNC_SUPPORT
+    select CRC
+    select BASE64 if ZMK_WEB_FIRMWARE_UPDATER_USB_WINDOW
+    help
+      The half receives the new image into its external QSPI flash (the
+      XIAO nRF52840's 2 MB flash), checks it, then copies it over its own
+      code from RAM and resets: no bootloader mode, no port to choose. The
+      Adafruit nRF52 bootloader starts the copied image as long as its
+      settings say bank 0 is valid without a CRC (checked at run time; the
+      page falls back to the bootloader otherwise). The features setting
+      then has "self1". The peripheral receives through the split relay
+      (needs ZMK_SPLIT_RELAY_EVENT) or its USB window.
+
+      Off unless the keyboard's config turns it on, with a partition of the
+      external flash set aside for the image (as large as the code
+      partition) as chosen zmk,web-firmware-updater-staging: the image is
+      written only there, so whatever else the flash holds stays. Without
+      it, the page updates through the bootloader as before.
+
+config ZMK_WEB_FIRMWARE_UPDATER_BOOTLOADER_SETTINGS_ADDR
+    hex "Address of the bootloader's settings page"
+    default 0xFF000
+    depends on ZMK_WEB_FIRMWARE_UPDATER_SELF_UPDATE
+    help
+      Adafruit nRF52 bootloader on the nRF52840.
+
 config ZMK_WEB_FIRMWARE_UPDATER_DFU_MAGIC
     hex "GPREGRET value that starts the bootloader's serial DFU"
     default 0x4e

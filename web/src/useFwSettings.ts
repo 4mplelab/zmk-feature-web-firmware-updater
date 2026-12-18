@@ -15,6 +15,7 @@ import {
   SOURCE_ALL,
   type FwSettings,
 } from "./core/web-firmware-updater";
+import { rawCustomCall } from "./rawCall";
 
 // zmk-feature-custom-settings registers its Studio subsystem under this name (one underscore).
 export const CUSTOM_SETTINGS_SUBSYSTEM = "cormoran_custom_settings";
@@ -115,6 +116,12 @@ export function useFwSettings(): {
           },
         });
         if (!resp || resp.error) throw new Error(resp?.error?.message || key);
+      },
+      // The self-update: a call that can time out without stopping the connection (rawCall.ts).
+      call: (payload, timeout) => {
+        const connection = zmkApp.state.connection;
+        if (!connection) throw Error("not connected");
+        return rawCustomCall(connection, moduleIndex, payload, timeout);
       },
     };
   }, [zmkApp, subsystem, moduleIndex, call]);

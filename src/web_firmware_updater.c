@@ -42,6 +42,7 @@
 #include <zephyr/storage/flash_map.h>
 #include <zephyr/sys/reboot.h>
 #include <zephyr/sys/util.h>
+#include <zephyr/sys/byteorder.h>
 #if IS_ENABLED(CONFIG_SOC_FAMILY_NORDIC_NRF)
 #include <hal/nrf_power.h>
 #endif
@@ -49,13 +50,22 @@
 #include <zmk/event_manager.h>
 #include <cormoran/zmk/custom_settings.h>
 
+#if IS_ENABLED(CONFIG_ZMK_WEB_FIRMWARE_UPDATER_SELF_UPDATE)
+#include "self_update.h"
+#endif
+
 #if IS_ENABLED(CONFIG_ZMK_CUSTOM_SETTINGS_STUDIO_RPC)
 #include <zmk/studio/custom.h>
+#include <zmk/studio/core.h>
+#include <pb_encode.h>
 #endif
 
 #if IS_ENABLED(CONFIG_ZMK_WEB_FIRMWARE_UPDATER_USB_WINDOW)
 #include <zephyr/drivers/uart.h>
 #include <zephyr/random/random.h>
+#if IS_ENABLED(CONFIG_ZMK_WEB_FIRMWARE_UPDATER_SELF_UPDATE)
+#include <zephyr/sys/base64.h>
+#endif
 #endif
 
 LOG_MODULE_REGISTER(zmk_web_firmware_updater, CONFIG_ZMK_LOG_LEVEL);
@@ -74,7 +84,13 @@ LOG_MODULE_REGISTER(zmk_web_firmware_updater, CONFIG_ZMK_LOG_LEVEL);
     "side=" WEB_FIRMWARE_UPDATER_SIDE ";version=" WEB_FIRMWARE_UPDATER_VERSION                                           \
     ";compat=" STRINGIFY(CONFIG_ZMK_WEB_FIRMWARE_UPDATER_COMPAT) WEB_FIRMWARE_UPDATER_RELAY
 // "zfu1" alone when the keyboard adds nothing (its trailing comma is cut by the size).
-#define WEB_FIRMWARE_UPDATER_FEATURES "zfu1," CONFIG_ZMK_WEB_FIRMWARE_UPDATER_FEATURES
+#if IS_ENABLED(CONFIG_ZMK_WEB_FIRMWARE_UPDATER_SELF_UPDATE)
+// self1: this half updates itself without the bootloader (see self_update.h).
+#define WEB_FIRMWARE_UPDATER_BUILT_IN_FEATURES "zfu1,self1,"
+#else
+#define WEB_FIRMWARE_UPDATER_BUILT_IN_FEATURES "zfu1,"
+#endif
+#define WEB_FIRMWARE_UPDATER_FEATURES WEB_FIRMWARE_UPDATER_BUILT_IN_FEATURES CONFIG_ZMK_WEB_FIRMWARE_UPDATER_FEATURES
 #define WEB_FIRMWARE_UPDATER_FEATURES_LEN                                                                     \
     (sizeof(WEB_FIRMWARE_UPDATER_FEATURES) - 1 - (sizeof(CONFIG_ZMK_WEB_FIRMWARE_UPDATER_FEATURES) == 1 ? 1 : 0))
 
@@ -93,10 +109,55 @@ BUILD_ASSERT(FITS(WEB_FIRMWARE_UPDATER_SOURCE), "zmk-feature-web-firmware-update
 // The custom settings namespace must be a registered Studio subsystem. Requests to the subsystem
 // itself are not used: everything goes through the custom settings RPC. The UI URL is this module's
 // update page, for Studio apps that link to a subsystem's page.
+#if IS_ENABLED(CONFIG_ZMK_WEB_FIRMWARE_UPDATER_SELF_UPDATE)
+// Self-update operations (see self_update.h). Request payload (little endian):
+//   op (1 byte), target (1 byte: 0 this half, 1 the peripheral), a (4), b (4), data (DATA only)
+// Response payload: op (1 byte), error (4 bytes, signed: 0 or a negative errno).
+// Studio must be unlocked: the subsystem is open for the custom settings reads.
+static uint8_t rpc_response[5];
+
+static bool encode_rpc_response(pb_ostream_t *stream, const pb_field_t *field, void *const *arg) {
+    return pb_encode_tag_for_field(stream, field) &&
+           pb_encode_string(stream, rpc_response, sizeof(rpc_response));
+}
+
+static bool web_firmware_updater_rpc_handle_request(const zmk_custom_CallRequest *request,
+                                                    pb_callback_t *encode_response) {
+    const uint8_t *in = request->payload.bytes;
+    size_t size = request->payload.size;
+    int err;
+
+    if (size < 10) {
+        return false;
+    }
+    uint8_t op = in[0];
+    uint8_t target = in[1];
+    uint32_t a = sys_get_le32(&in[2]);
+    uint32_t b = sys_get_le32(&in[6]);
+    if (zmk_studio_core_get_lock_state() != ZMK_STUDIO_CORE_LOCK_STATE_UNLOCKED) {
+        err = -EACCES;
+    } else if (target == 0) {
+        err = zfu_self_run(op, a, b, &in[10], size - 10);
+    } else {
+#if IS_ENABLED(CONFIG_ZMK_SPLIT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL) &&                    \
+    IS_ENABLED(CONFIG_ZMK_SPLIT_RELAY_EVENT)
+        err = zfu_self_run_peripheral(op, a, b, &in[10], size - 10);
+#else
+        err = -ENOTSUP;
+#endif
+    }
+    rpc_response[0] = op;
+    sys_put_le32((uint32_t)err, &rpc_response[1]);
+    encode_response->funcs.encode = encode_rpc_response;
+    encode_response->arg = NULL;
+    return true;
+}
+#else
 static bool web_firmware_updater_rpc_handle_request(const zmk_custom_CallRequest *request,
                                          pb_callback_t *encode_response) {
     return false;
 }
+#endif
 
 static struct zmk_rpc_custom_subsystem_meta web_firmware_updater_subsystem_meta = {
     ZMK_RPC_CUSTOM_SUBSYSTEM_UI_URLS("https://4mplelab.github.io/zmk-feature-web-firmware-updater/"),
@@ -238,7 +299,11 @@ ZMK_SUBSCRIPTION(web_firmware_updater, zmk_custom_setting_changed);
 static const struct device *const window_uart = DEVICE_DT_GET(DT_CHOSEN(zmk_web_firmware_updater_uart));
 
 #define WINDOW_PREFIX "zfu1 "
+#if IS_ENABLED(CONFIG_ZMK_WEB_FIRMWARE_UPDATER_SELF_UPDATE)
+#define WINDOW_LINE_MAX 300 // "zfu1 data <offset> <base64 of ZFU_SELF_CHUNK bytes>"
+#else
 #define WINDOW_LINE_MAX 32
+#endif
 #define NONCE_LIFETIME_MS 10000
 
 // Filled by the ISR, handled in a work item (the nonce comes from the entropy driver, which may
@@ -274,6 +339,47 @@ static bool take_nonce(const char *text) {
     return ok;
 }
 
+#if IS_ENABLED(CONFIG_ZMK_WEB_FIRMWARE_UPDATER_SELF_UPDATE)
+// "zfu1 self begin <size hex> <crc32 hex> [<start address hex>]" / "self data <offset hex> <base64>" / "self check" /
+// "self apply <nonce>" -> "zfu1 self <error>" (0 or a negative errno; apply resets a moment later).
+static void window_self(const char *args) {
+    static uint8_t bin[ZFU_SELF_CHUNK];
+    char *end;
+    int err;
+
+    if (strncmp(args, "begin ", 6) == 0) {
+        uint32_t size = strtoul(args + 6, &end, 16);
+        uint32_t crc = strtoul(end, &end, 16);
+        uint8_t start[4];
+        size_t n = 0;
+        while (*end == ' ') {
+            end++;
+        }
+        if (*end) { // the address the image was built for: refused unless it is where it goes
+            sys_put_le32(strtoul(end, NULL, 16), start);
+            n = sizeof(start);
+        }
+        err = zfu_self_run(ZFU_SELF_OP_BEGIN, size, crc, start, n);
+    } else if (strncmp(args, "data ", 5) == 0) {
+        uint32_t off = strtoul(args + 5, &end, 16);
+        size_t n = 0;
+        while (*end == ' ') {
+            end++;
+        }
+        err = base64_decode(bin, sizeof(bin), &n, (const uint8_t *)end, strlen(end)) ? -EINVAL
+                                                                                    : zfu_self_run(ZFU_SELF_OP_DATA, off, 0, bin, n);
+    } else if (strcmp(args, "check") == 0) {
+        err = zfu_self_run(ZFU_SELF_OP_CHECK, 0, 0, NULL, 0);
+    } else if (strncmp(args, "apply ", 6) == 0) {
+        err = take_nonce(args + 6) ? zfu_self_run(ZFU_SELF_OP_APPLY, 0, 0, NULL, 0) : -EACCES;
+    } else {
+        err = -ENOTSUP;
+    }
+    snprintk(reply_buf, sizeof(reply_buf), WINDOW_PREFIX "self %d\r\n", err);
+    reply(reply_buf);
+}
+#endif
+
 static void handle_line(struct k_work *work) {
     const char *cmd = pending_line + strlen(WINDOW_PREFIX);
 
@@ -300,6 +406,10 @@ static void handle_line(struct k_work *work) {
         } else {
             reply(WINDOW_PREFIX "denied\r\n");
         }
+#if IS_ENABLED(CONFIG_ZMK_WEB_FIRMWARE_UPDATER_SELF_UPDATE)
+    } else if (strncmp(cmd, "self ", 5) == 0) {
+        window_self(cmd + 5);
+#endif
     } else {
         reply(WINDOW_PREFIX "unknown\r\n");
     }

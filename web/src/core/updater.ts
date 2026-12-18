@@ -3,6 +3,10 @@
  * to reboot into its bootloader through the app's Studio connection, then written; a split keyboard's other half is
  * then plugged in, asked on its own small serial port, and written. A screen shows `step` and `error`, and calls
  * start (once), retry, pick (from a click: it opens the browser's port chooser) and peripheralPlugged.
+ *
+ * A firmware that can update itself (feature "self1", plan.self) gets its image over the Studio connection instead:
+ * the other half first, through the connected half (no cable change), then the connected half. No port to choose. A
+ * half that cannot (its bootloader does not accept it, or an older firmware) falls back to the bootloader.
  */
 import { openDfuLine, serialDfu, type DfuProgress } from "./serial-dfu.ts";
 import {
@@ -13,6 +17,7 @@ import {
   fetchManifest,
   KEYBOARD_FILTERS,
   newPort,
+  openWindow,
   otherSide,
   parseWindowReply,
   portMatches,
@@ -23,6 +28,16 @@ import {
   type ReadyFirmware,
   type Side,
 } from "./web-firmware-updater.ts";
+import {
+  SELF_FEATURE,
+  SELF_OTHER,
+  SELF_THIS,
+  selfUpdate,
+  SelfUpdateError,
+  SelfUpdateStopped,
+  windowSelfCall,
+  type SelfCall,
+} from "./self-update.ts";
 import { t } from "./text.ts";
 
 export interface UpdatePlan {
@@ -40,15 +55,32 @@ export interface UpdatePlan {
   product?: string;
   /** Reboot the connected half into the serial bootloader (through Studio, while still connected). */
   rebootCentral: (wipe: boolean) => Promise<void>;
-  /** The demo: the same steps with nothing written (`tag`: the version it pretends to write). */
-  demo?: { tag: string };
+  /**
+   * The keyboard can update itself (its features have "self1"): `call` sends to the module's Studio subsystem;
+   * `relay` the connected half passes the other half's update on (its info's relay=1). Not used to erase settings.
+   */
+  self?: { call: SelfCall; relay: boolean };
+  /**
+   * The demo: the same steps with nothing written (`tag`: the version it pretends to write; `self`: as a self-update
+   * version, else as a write-mode version).
+   */
+  demo?: { tag: string; self?: boolean };
 }
 
 export type Step =
   | { at: "prepare" }
   | { at: "reboot"; side: Side }
   | { at: "pick"; side: Side; why: "bootloader" | "keyboard" }
-  | { at: "write"; side: Side; progress: DfuProgress | null }
+  | {
+      at: "write";
+      side: Side;
+      progress: DfuProgress | null;
+      /**
+       * Self-update (no bootloader): "studio" over the app's connection; "relay" on to the other half through the
+       * connected one (no cable); "usb" over the plugged half's own port. Unset: written in the bootloader.
+       */
+      via?: "studio" | "relay" | "usb";
+    }
   | { at: "plug"; side: Side }
   | { at: "done" };
 
@@ -59,6 +91,10 @@ export class Updater {
   error = "";
   firmware: Partial<Record<Side, ReadyFirmware>>;
   readonly peripheral: Side | null;
+  /** The halves already written, in order. */
+  done: Side[] = [];
+  /** The person chose to plug the other half in (faster than through the connected half): the relay stops. */
+  peripheralCable = false;
   private started = false;
   private resume: (() => Promise<void>) | null = null;
   /** The demo shows the first-time device choice once, as the real update does. */
@@ -190,7 +226,12 @@ export class Updater {
       }
       await this.write(side, port);
     }
-    if (side === this.plan.central && this.peripheral)
+    this.done.push(side);
+    if (
+      side === this.plan.central &&
+      this.peripheral &&
+      !this.done.includes(this.peripheral)
+    )
       this.set({ at: "plug", side: this.peripheral });
     else this.set({ at: "done" });
   }
@@ -217,6 +258,10 @@ export class Updater {
             ? { [this.peripheral]: fw(this.peripheral) }
             : {}),
         };
+        if (plan.demo.self) {
+          await this.demoSelf();
+          return;
+        }
         this.set({ at: "reboot", side: plan.central });
         await pause(1000);
         await this.bootloaderPort(plan.central);
@@ -246,13 +291,141 @@ export class Updater {
             "peripheral"
           );
       }
-      this.set({ at: "reboot", side: plan.central });
-      await this.remember();
-      await plan.rebootCentral(plan.wipe);
-      // From here a retry looks for the bootloader again: the central has left Studio already.
-      this.resume = () => this.bootloaderPort(plan.central);
-      await this.bootloaderPort(plan.central);
+      if (plan.self && !plan.wipe) {
+        this.resume = () => this.selfStage();
+        await this.selfStage();
+        return;
+      }
+      await this.rebootCentral();
     });
+  }
+
+  /** The demo of a self-update: the other half through the connected one (unless the person plugs it in), then this one. */
+  private async demoSelf() {
+    const { central } = this.plan;
+    const peripheral = this.peripheral;
+    if (peripheral) await this.demoWrite(peripheral, "relay");
+    await this.demoWrite(central, "studio");
+    this.set(
+      peripheral && !this.done.includes(peripheral)
+        ? { at: "plug", side: peripheral }
+        : { at: "done" }
+    );
+  }
+
+  /** A pretend self-update of one half; the relay stops when the person chooses the cable. */
+  private async demoWrite(side: Side, via: "studio" | "relay" | "usb") {
+    const total = 100;
+    for (let sent = 0; sent <= total; sent += 2) {
+      if (via === "relay" && this.peripheralCable) return;
+      this.set({
+        at: "write",
+        side,
+        progress: { phase: "write", sent, total },
+        via,
+      });
+      await pause(via === "relay" ? 160 : 40);
+    }
+    this.done.push(side);
+  }
+
+  /** The connected half into its bootloader, then written there. */
+  private async rebootCentral() {
+    const { plan } = this;
+    this.set({ at: "reboot", side: plan.central });
+    await this.remember();
+    await plan.rebootCentral(plan.wipe);
+    // From here a retry looks for the bootloader again: the central has left Studio already.
+    this.resume = () => this.bootloaderPort(plan.central);
+    await this.bootloaderPort(plan.central);
+  }
+
+  /** Each half not yet written updates itself: the other half first (the connected one restarts last). */
+  private async selfStage() {
+    const { plan } = this;
+    const self = plan.self!;
+    const peripheral = this.peripheral;
+    if (
+      peripheral &&
+      self.relay &&
+      !this.peripheralCable &&
+      !this.done.includes(peripheral)
+    ) {
+      // A half that cannot, or that the person plugs in instead, is updated over its own cable afterwards (the
+      // "plug" step).
+      await this.selfWrite(peripheral, SELF_OTHER).catch((e) => {
+        if (!(e instanceof SelfUpdateError || e instanceof SelfUpdateStopped))
+          throw e;
+      });
+    }
+    if (!this.done.includes(plan.central)) {
+      try {
+        await this.selfWrite(plan.central, SELF_THIS);
+      } catch (e) {
+        if (!(e instanceof SelfUpdateError)) throw e;
+        await this.rebootCentral();
+        return;
+      }
+    }
+    this.set(
+      peripheral && !this.done.includes(peripheral)
+        ? { at: "plug", side: peripheral }
+        : { at: "done" }
+    );
+  }
+
+  /**
+   * One half over the Studio connection. A SelfUpdateError: the half cannot update itself (nothing was changed); any
+   * other error stops the update (「もう一度」 sends it again from the start).
+   */
+  private async selfWrite(
+    side: Side,
+    target: number,
+    call: SelfCall = this.plan.self!.call,
+    via: "studio" | "relay" | "usb" = target === SELF_OTHER ? "relay" : "studio"
+  ) {
+    const ready = this.firmware[side];
+    if (!ready) throw Error(t`${sideName(side)}用の FW がありません`);
+    checkImage(ready.image, side, this.plan.appEnd);
+    const show = (sent: number, total: number) =>
+      this.set({
+        at: "write",
+        side,
+        progress: { phase: "write", sent, total },
+        via,
+      });
+    show(0, ready.image.data.length);
+    try {
+      await selfUpdate(
+        call,
+        target,
+        ready.image,
+        show,
+        () => via === "relay" && this.peripheralCable
+      );
+    } catch (e) {
+      if (!(e instanceof SelfUpdateError)) throw e;
+      if (e.locked && via !== "usb")
+        throw Error(
+          t(
+            "Studio のロックがかかりました。キーボードで解除のキーを押してから、「もう一度」を押してください。"
+          )
+        );
+      if (e.atStart) throw e;
+      throw Error(
+        t`${sideName(side)}への書き込みが途中で止まりました（${e.code}）。前の FW のまま動いています。「もう一度」を押すと、はじめから送り直します。`
+      );
+    }
+    this.done.push(side);
+  }
+
+  /**
+   * The other half over its own USB cable instead of through the connected one (faster): the relay stops before its
+   * next piece, the connected half is updated, then the other half is asked for (the "plug" step).
+   */
+  usePeripheralCable(): void {
+    this.peripheralCable = true;
+    this.changed();
   }
 
   /** Try the failed stage again. */
@@ -266,6 +439,11 @@ export class Updater {
     if (!side) return Promise.resolve();
     return this.run(async () => {
       if (this.plan.demo) {
+        if (this.plan.demo.self) {
+          await this.demoWrite(side, "usb");
+          this.set({ at: "done" });
+          return;
+        }
         this.set({ at: "reboot", side });
         await pause(1000);
         await this.bootloaderPort(side);
@@ -310,6 +488,8 @@ export class Updater {
         this.set({ at: "pick", side, why: "keyboard" });
         return;
       }
+      // A firmware that updates itself takes the image over this same port: no bootloader, no other port to pick.
+      if (!this.plan.wipe && (await this.selfOverCable(side, found))) return;
       this.set({ at: "reboot", side });
       // A fresh nonce right before the command (it lasts 10 s), and the ports as they are before the reboot.
       const info = parseWindowReply(await askWindow(found, WINDOW_INFO));
@@ -327,6 +507,28 @@ export class Updater {
       this.resume = () => this.bootloaderPort(side);
       await this.bootloaderPort(side);
     });
+  }
+
+  /**
+   * The plugged half updates itself over its port, when its firmware can ("self1" in its info). False: it cannot (its
+   * firmware, or it refused at the start), so the bootloader is used.
+   */
+  private async selfOverCable(side: Side, port: SerialPort): Promise<boolean> {
+    const info = parseWindowReply(
+      await askWindow(port, WINDOW_INFO).catch(() => "")
+    );
+    if (!info?.features?.includes(SELF_FEATURE)) return false;
+    const window = await openWindow(port);
+    try {
+      await this.selfWrite(side, SELF_THIS, windowSelfCall(window), "usb");
+    } catch (e) {
+      if (e instanceof SelfUpdateError && e.atStart) return false;
+      throw e;
+    } finally {
+      await window.close();
+    }
+    this.set({ at: "done" });
+    return true;
   }
 
   /** The person picks the port the browser may use (the step says which); call from a click. */

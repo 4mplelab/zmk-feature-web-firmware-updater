@@ -443,7 +443,7 @@ button.danger.solid {
   border-radius: 12px;
   padding: 26px 30px;
   width: 100%;
-  max-width: 580px;
+  max-width: 680px;
   display: flex;
   flex-direction: column;
   gap: 16px;

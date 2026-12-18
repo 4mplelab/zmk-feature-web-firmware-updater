@@ -18,20 +18,14 @@ test("the demo: both halves, the newest version, and an update to the end", asyn
   fireEvent.click(
     screen.getByRole("button", { name: /^最新にする$|^Update$/ })
   );
+  // As a self-update version: the other half through the connected one, nothing to pick, no cable change.
   await act(async () => {
     await jest.advanceTimersByTimeAsync(3000);
   });
-  fireEvent.click(
-    screen.getByRole("button", { name: /許可して続ける|Allow and continue/ })
-  );
+  expect(screen.getByText(/無線で送っています|wirelessly/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /許可して|Allow/ })).toBeNull();
   await act(async () => {
-    await jest.advanceTimersByTimeAsync(5000);
-  });
-  fireEvent.click(
-    screen.getByRole("button", { name: /をつないだ$|connected$/ })
-  );
-  await act(async () => {
-    await jest.advanceTimersByTimeAsync(8000);
+    await jest.advanceTimersByTimeAsync(12000);
   });
   expect(
     screen.getByText(/v1.1.0にしました|Updated to v1.1.0/)
@@ -76,9 +70,7 @@ test("the update goes on when the keyboard's screen goes away (the connected hal
   await act(async () => {
     await jest.advanceTimersByTimeAsync(3000);
   });
-  expect(
-    screen.getByRole("button", { name: /許可して続ける|Allow and continue/ })
-  ).toBeInTheDocument();
+  expect(screen.getByText(/無線で送っています|wirelessly/)).toBeInTheDocument();
   jest.useRealTimers();
 });
 

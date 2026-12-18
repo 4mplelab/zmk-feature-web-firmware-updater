@@ -16,7 +16,7 @@
 | キー | 例 | 決まり方 |
 | --- | --- | --- |
 | `info` | `side=left;version=v2.1.0;compat=1` | 下の表 |
-| `features` | `zfu1,rip-alt` | `zfu1` と `CONFIG_ZMK_WEB_FIRMWARE_UPDATER_FEATURES`（自分のアプリで見る印） |
+| `features` | `zfu1,self1,rip-alt` | `zfu1`、自己更新を有効にした FW（自己更新版）は `self1`、それと `CONFIG_ZMK_WEB_FIRMWARE_UPDATER_FEATURES`（自分のアプリで見る印） |
 | `product` | `my-keyboard` | `CONFIG_ZMK_WEB_FIRMWARE_UPDATER_PRODUCT`。なければ shield 名から `_left` / `_right` を除いたもの |
 | `bootloader` | `adafruit-nrf52` | `CONFIG_ZMK_WEB_FIRMWARE_UPDATER_BOOTLOADER` |
 | `source` | `gh:owner/repo` | [公開先](#fw-の公開先) |
@@ -81,6 +81,10 @@ Studio を持たない手（分割のペリフェラル）は、snippet `web-fir
 | `zfu1 info` | `zfu1 info side=…;version=…;compat=1;product=…;bootloader=…;source=…;features=…;nonce=1a2b3c4d` |
 | `zfu1 boot <nonce>` | `zfu1 ok` のあと、書き込みモードへ |
 | `zfu1 wipe <nonce>` | `zfu1 ok` のあと、設定を消して書き込みモードへ |
+| `zfu1 self begin <大きさ> <CRC-32> [<開始アドレス>]` | `zfu1 self <エラー>`（自己更新版だけ。以下同じ。数は 16 進、エラーは 0 か負の errno） |
+| `zfu1 self data <位置> <base64>` | 192 バイトまでを順に。受け取り済みの位置をもう一度送っても 0 |
+| `zfu1 self check` | 受け取った FW の大きさ・CRC・ベクタテーブルを確かめる |
+| `zfu1 self apply <nonce>` | もう一度確かめて `zfu1 self 0` を返し、少しあとで写して再起動する |
 | ほかの `zfu1 …` | `zfu1 unknown` |
 | それ以外 | 何も返さない |
 
@@ -92,13 +96,26 @@ Studio を持たない手（分割のペリフェラル）は、snippet `web-fir
 > XIAO nRF52840 のように、ボードが同じ名前のコンソール用の口も作る場合は、それを消してください。ブラウザで口を選ぶときに見分けられません。
 > 例：[zmk-config-LisM](https://github.com/4mplelab/zmk-config-LisM) の `snippets/lism-peripheral/peripheral.overlay`
 
+## 自己更新の Studio RPC
+
+自己更新版は、このモジュールの Studio のサブシステム（`simplelab__web_fw_updater`）の custom call でも、同じ操作を受け付けます。分割では、つないだ側がもう片方へ中継します。Studio の解除が要ります。
+
+| | 中身 |
+| --- | --- |
+| 送る payload | op（1 バイト：1 begin、2 data、3 check、4 apply）、相手（1 バイト：0 この手、1 もう片方）、a（4 バイト LE）、b（4 バイト LE）、data |
+| begin | a＝大きさ、b＝CRC-32、data＝開始アドレス（4 バイト LE、省略できる） |
+| data | a＝位置、data＝192 バイトまで |
+| 返事 | op（1 バイト）、エラー（4 バイト LE、0 か負の errno） |
+
+返事が来ない操作は、送り直して構いません（`web/src/core/self-update.ts` は 4 回まで送り直します）。
+
 ---
 
 ## 自分のアプリに組み込む
 
 `web/src/core/`（React も Studio のクライアントも使わない）をコピーして、次を用意します。
 
-- `FwSettings`：Studio の接続で、このモジュールの値を読み書きする（例：`web/src/useFwSettings.ts`）
+- `FwSettings`：Studio の接続で、このモジュールの値を読み書きする（例：`web/src/useFwSettings.ts`）。自己更新には `call` も用意する（タイムアウトしても接続を止めない呼び出し。例：`web/src/rawCall.ts`）
 - 文言：`setText` で自分のアプリの翻訳を渡す（文言は日本語。英語は `web/src/i18n.ts`）
 - 画面：`Updater` の段階を表示する（例：`web/src/App.tsx` の `UpdateDialog`）
 

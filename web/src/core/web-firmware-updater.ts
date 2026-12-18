@@ -14,6 +14,7 @@ import {
   uf2ToImage,
   type FirmwareImage,
 } from "./serial-dfu.ts";
+import type { SelfCall } from "./self-update.ts";
 import { t } from "./text.ts";
 
 export const WEB_FIRMWARE_UPDATER_SUBSYSTEM = "simplelab__web_fw_updater";
@@ -42,6 +43,8 @@ export interface HalfInfo {
 export interface FwSettings {
   list(key?: string): Promise<{ key: string; source: number; text: string }[]>;
   write(key: string, source: number, value: number): Promise<void>;
+  /** A raw call to the module's own Studio subsystem (self-update, core/self-update.ts). */
+  call?: SelfCall;
 }
 
 /** "a=1;b=x=y" → {a: "1", b: "x=y"} (a value may hold "=", as a URL can). */
@@ -394,42 +397,64 @@ export async function newPort(
   }
 }
 
+/** A half's small serial port, open for several lines (a self-update sends about a thousand). */
+export interface WindowSession {
+  /** Send one line and return the one-line reply. */
+  ask(line: string, timeoutMs?: number): Promise<string>;
+  close(): Promise<void>;
+}
+
+export async function openWindow(port: SerialPort): Promise<WindowSession> {
+  await port.open({ baudRate: 115200 });
+  const writer = port.writable!.getWriter(),
+    reader = port.readable!.getReader();
+  await port.setSignals({ dataTerminalReady: true }).catch(() => {});
+  let pending = ""; // what came after the last reply's line end
+  return {
+    async ask(line, timeoutMs = 1500) {
+      await writer.write(new TextEncoder().encode(line + "\n"));
+      const until = Date.now() + timeoutMs;
+      while (!pending.includes("\n")) {
+        const left = until - Date.now();
+        if (left <= 0)
+          throw Error(
+            t(
+              "左手から応答がありません。この FW は USB での更新に対応していないかもしれません"
+            )
+          );
+        const r = await Promise.race([
+          reader.read(),
+          new Promise<null>((res) => setTimeout(() => res(null), left)),
+        ]);
+        if (r === null) continue;
+        if (r.done) break;
+        pending += new TextDecoder().decode(r.value);
+      }
+      const at = pending.indexOf("\n");
+      const reply = at < 0 ? pending : pending.slice(0, at);
+      pending = at < 0 ? "" : pending.slice(at + 1);
+      return reply.trim();
+    },
+    async close() {
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+      writer.releaseLock();
+      await port.close().catch(() => {});
+    },
+  };
+}
+
 /** Send one line to a half's small serial port and return its one-line reply (the port is opened and closed). */
 export async function askWindow(
   port: SerialPort,
   line: string,
   timeoutMs = 1500
 ): Promise<string> {
-  await port.open({ baudRate: 115200 });
-  const writer = port.writable!.getWriter(),
-    reader = port.readable!.getReader();
+  const session = await openWindow(port);
   try {
-    await port.setSignals({ dataTerminalReady: true }).catch(() => {});
-    await writer.write(new TextEncoder().encode(line + "\n"));
-    let text = "";
-    const until = Date.now() + timeoutMs;
-    while (!text.includes("\n")) {
-      const left = until - Date.now();
-      if (left <= 0)
-        throw Error(
-          t(
-            "左手から応答がありません。この FW は USB での更新に対応していないかもしれません"
-          )
-        );
-      const r = await Promise.race([
-        reader.read(),
-        new Promise<null>((res) => setTimeout(() => res(null), left)),
-      ]);
-      if (r === null) continue;
-      if (r.done) break;
-      text += new TextDecoder().decode(r.value);
-    }
-    return text.trim();
+    return await session.ask(line, timeoutMs);
   } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
-    writer.releaseLock();
-    await port.close().catch(() => {});
+    await session.close();
   }
 }
 

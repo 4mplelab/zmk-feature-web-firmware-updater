@@ -39,6 +39,7 @@ import {
 } from "./core/web-firmware-updater";
 import { SOFTDEVICE_NAME } from "./core/serial-dfu";
 import { Updater, type UpdatePlan } from "./core/updater";
+import { SELF_FEATURE } from "./core/self-update";
 import { useFwSettings } from "./useFwSettings";
 import { halvesOf, readLayout, type LayoutKey } from "./layout";
 
@@ -74,8 +75,15 @@ const DEMO: KeyboardFw = {
     { side: "right", version: "v1.0.0", compat: 1, source: 0 },
     { side: "left", version: "v0.9.0", compat: 1, source: 1 },
   ],
-  central: { side: "right", version: "v1.0.0", compat: 1, source: 0 },
-  features: ["zfu1"],
+  central: {
+    side: "right",
+    version: "v1.0.0",
+    compat: 1,
+    source: 0,
+    relay: true,
+  },
+  // As a self-update version (the newest way); the demo shows its steps.
+  features: ["zfu1", "self1"],
   product: "demo",
   bootloader: "adafruit-nrf52",
   source: "gh:4mplelab/demo",
@@ -320,11 +328,22 @@ function Keyboard({
       files,
       wipe,
       product: kb.product || undefined,
+      self:
+        !demo && settings?.call && kb.features.includes(SELF_FEATURE)
+          ? { call: settings.call, relay: !!central.relay }
+          : undefined,
       rebootCentral: async (w) => {
         if (!demo && settings)
           await requestBootloader(settings, SOURCE_LOCAL, w);
       },
-      ...(demo ? { demo: { tag: manifest?.tag ?? "v1.1.0" } } : {}),
+      ...(demo
+        ? {
+            demo: {
+              tag: manifest?.tag ?? "v1.1.0",
+              self: kb.features.includes(SELF_FEATURE),
+            },
+          }
+        : {}),
     });
   };
   const sides: Side[] =
@@ -344,6 +363,8 @@ function Keyboard({
 
   // Every half already runs the newest version: the button writes it again (to repair a half), quietly.
   const allLatest = !!central && upToDate(kb.halves, manifest?.tag, !!other);
+  // The keyboard runs a self-update version: its steps differ (the other half first, nothing to pick).
+  const self = kb.features.includes(SELF_FEATURE);
   return (
     <>
       <section className="card">
@@ -419,16 +440,30 @@ function Keyboard({
               <br />
             </>
           )}
-          {other && central
-            ? t`USB でつないで、${sideName(central.side)} → ${sideName(other)}の順に書き込みます。キーボードのボタンを押す必要はありません。`
-            : t(
-                "USB でつないで書き込みます。キーボードのボタンを押す必要はありません。"
+          {self ? (
+            <>
+              {other && central
+                ? t`USB でつないだまま、${sideName(other)}（${sideName(central.side)}を通して）→ ${sideName(central.side)}の順に書き込みます。ケーブルの差し替えも、一覧から選ぶ操作もありません。`
+                : t(
+                    "USB でつないだまま書き込みます。一覧から選ぶ操作はありません。"
+                  )}
+              <br />
+              {t("設定（キーマップ・コンボなど）は残ります。")}
+            </>
+          ) : (
+            <>
+              {other && central
+                ? t`USB でつないで、${sideName(central.side)} → ${sideName(other)}の順に書き込みます。キーボードのボタンを押す必要はありません。`
+                : t(
+                    "USB でつないで書き込みます。キーボードのボタンを押す必要はありません。"
+                  )}
+              <br />
+              {t("設定（キーマップ・コンボなど）は残ります。")}
+              <br />
+              {t(
+                "はじめての更新では、途中でブラウザの一覧から選ぶ操作があります。書き込み中のキーボードは使えないので、マウスやほかのキーボードを用意してください。"
               )}
-          <br />
-          {t("設定（キーマップ・コンボなど）は残ります。")}
-          <br />
-          {t(
-            "はじめての更新では、途中でブラウザの一覧から選ぶ操作があります。書き込み中のキーボードは使えないので、マウスやほかのキーボードを用意してください。"
+            </>
           )}
         </p>
         {error && <p className="error">{error}</p>}
@@ -626,7 +661,7 @@ export function Compare({
     );
   if (c === "one" && other && central)
     return (
-      <p className="notice warn">{t`${sideName(other)}の版を読めませんでした。更新はそのままできます（${sideName(other)}は USB でつないで書き込みます）。`}</p>
+      <p className="notice warn">{t`${sideName(other)}の版を読めませんでした。更新はそのままできます（届かないときは、${sideName(other)}を USB でつないで書き込みます）。`}</p>
     );
   return null;
 }
@@ -875,7 +910,12 @@ function UpdateDialog({
 
   const { step, error, peripheral } = updater;
   const central = plan.central;
-  const sides: Side[] = peripheral ? [central, peripheral] : [central];
+  // In the order they are written: a self-update does the other half first.
+  const sides: Side[] = !peripheral
+    ? [central]
+    : plan.self?.relay && !plan.wipe
+      ? [peripheral, central]
+      : [central, peripheral];
   // A stage that failed has stopped: 「やめる」 and 「もう一度」 show again (a failed write kept them hidden).
   const busy =
     !error &&
@@ -889,13 +929,10 @@ function UpdateDialog({
   const stateOf = (
     side: Side
   ): { state: "wait" | "now" | "done"; label: string } => {
-    const centralDone =
-      step.at === "done" ||
-      step.at === "plug" ||
-      ("side" in step && step.side === peripheral && !!peripheral);
-    if (side === central ? centralDone : step.at === "done")
+    if (step.at === "done" || updater.done.includes(side))
       return { state: "done", label: t("完了") };
-    const now = side === central ? true : "side" in step && step.side === side;
+    // Before a half is named (preparing), the connected one is the one at work.
+    const now = "side" in step ? step.side === side : side === central;
     if (!now) return { state: "wait", label: t("待機") };
     const label =
       step.at === "prepare"
@@ -928,11 +965,25 @@ function UpdateDialog({
         {t`書き込みを始めるには、ブラウザで${sideName(step.side)}への接続を許可します。「許可して続ける」を押し、出てきた一覧の項目を選んで「接続」を押してください。`}
         <br />
         <span className="muted small">
-          {t("この許可は最初の 1 回だけです。")}
+          {t(
+            "この許可は最初の 1 回だけです。書き込み中のキーボードは使えないので、マウスやほかのキーボードで選んでください。"
+          )}
         </span>
       </>
     ) : step.at === "write" ? (
-      step.progress?.phase === "erase" ? (
+      step.via === "relay" ? (
+        <>
+          {t`${sideName(central)}を通して、${sideName(step.side)}に無線で送っています。両手とも電源を切らないでください。`}
+          <br />
+          <span className="muted small">
+            {updater.peripheralCable
+              ? t`${sideName(step.side)}は、${sideName(central)}のあとで USB でつないで送ります。`
+              : t`${sideName(step.side)}のケーブルは要りません。送り終えると${sideName(step.side)}が再起動し、続けて${sideName(central)}を更新します。`}
+          </span>
+        </>
+      ) : step.via === "studio" ? (
+        t`${sideName(step.side)}に送っています。ケーブルを抜かないでください。送り終えると再起動します。`
+      ) : step.progress?.phase === "erase" ? (
         t`${sideName(step.side)}の前の FW を消しています。ケーブルを抜かないでください。`
       ) : (
         t`${sideName(step.side)}に書き込んでいます。ケーブルを抜かないでください。`
@@ -956,7 +1007,13 @@ function UpdateDialog({
   return (
     <Modal>
       <p className="eyebrow">FIRMWARE · USB</p>
-      <h2>{plan.wipe ? t("設定を消して最新にする") : t("FW を最新にする")}</h2>
+      <h2>
+        {plan.wipe
+          ? t("設定を消して最新にする")
+          : plan.files
+            ? t("選んだ FW を書き込む")
+            : t("FW を最新にする")}
+      </h2>
       <div className="row">
         {tag && <span className="chip mono">{tag}</span>}
         {plan.wipe && <span className="chip danger">{t("設定を消す")}</span>}
@@ -996,7 +1053,7 @@ function UpdateDialog({
         {message}
         {!plan.demo &&
           isMac() &&
-          (step.at === "reboot" || step.at === "write") && (
+          (step.at === "reboot" || (step.at === "write" && !step.via)) && (
             <>
               <br />
               <span className="muted small">
@@ -1020,6 +1077,14 @@ function UpdateDialog({
         {error && !busy && (
           <button onClick={() => void updater.retry()}>{t("もう一度")}</button>
         )}
+        {step.at === "write" &&
+          step.via === "relay" &&
+          !error &&
+          !updater.peripheralCable && (
+            <button onClick={() => updater.usePeripheralCable()}>
+              {t`${sideName(step.side)}を USB でつないで送る（速い）`}
+            </button>
+          )}
         {step.at === "pick" && !error && (
           <button className="primary" onClick={() => void updater.pick()}>
             {t("許可して続ける")}

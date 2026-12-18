@@ -36,8 +36,8 @@ const en: Record<string, string> = {
     "The halves' firmware does not match. Put the same version on both.",
   "左右の版が違います。動きますが、両手を同じ版にするのがおすすめです。":
     "The halves have different versions. They work, but the same version on both is best.",
-  "{0}の版を読めませんでした。更新はそのままできます（{1}は USB でつないで書き込みます）。":
-    "Could not read the {0} version. You can still update: the {1} is written over its own USB connection.",
+  "{0}の版を読めませんでした。更新はそのままできます（届かないときは、{1}を USB でつないで書き込みます）。":
+    "Could not read the {0} version. You can still update (if it cannot be reached, the {1} is written over its own USB connection).",
   最新の版: "Newest version",
   "確かめています…": "Checking…",
   見つかりません: "Not found",
@@ -89,12 +89,31 @@ const en: Record<string, string> = {
     "To write, let the browser connect to the {0}: press “Allow and continue”, choose it in the list and press “Connect”.",
   "Mac で「ディスクの不正な取り出し」と出ることがありますが、問題ありません。":
     "On a Mac, a “Disk Not Ejected Properly” notice may appear. Nothing is wrong.",
-  "この許可は最初の 1 回だけです。": "You give this permission only once.",
+  "この許可は最初の 1 回だけです。書き込み中のキーボードは使えないので、マウスやほかのキーボードで選んでください。":
+    "You give this permission only once. The keyboard being written cannot be used, so choose with a mouse or another keyboard.",
+  "選んだ FW を書き込む": "Write the chosen firmware",
   "{0}の前の FW を消しています。ケーブルを抜かないでください。":
     "Erasing the {0}'s firmware. Do not unplug the cable.",
   "{0}に書き込んでいます。ケーブルを抜かないでください。":
     "Writing the {0}. Do not unplug the cable.",
   "{0}は終わりました。": "The {0} is done.",
+  "{0}を通して、{1}に無線で送っています。両手とも電源を切らないでください。":
+    "Sending to the {1} wirelessly, through the {0}. Keep both halves powered.",
+  "{0}のケーブルは要りません。送り終えると{1}が再起動し、続けて{2}を更新します。":
+    "The {0} needs no cable. When it is sent, the {1} restarts and the {2} is updated next.",
+  "{0}に送っています。ケーブルを抜かないでください。送り終えると再起動します。":
+    "Sending to the {0}. Do not unplug the cable. It restarts when done.",
+  "Studio のロックがかかりました。キーボードで解除のキーを押してから、「もう一度」を押してください。":
+    "Studio is locked. Press the unlock key on the keyboard, then press Retry.",
+  "{0}は、{1}のあとで USB でつないで送ります。":
+    "The {0} will be sent over USB after the {1}.",
+  "{0}を USB でつないで送る（速い）": "Send the {0} over USB (faster)",
+  "USB でつないだまま、{0}（{1}を通して）→ {2}の順に書き込みます。ケーブルの差し替えも、一覧から選ぶ操作もありません。":
+    "Stays connected over USB and writes the {0} (through the {1}), then the {2}. No cable change, nothing to choose from a list.",
+  "USB でつないだまま書き込みます。一覧から選ぶ操作はありません。":
+    "Stays connected over USB and writes it. Nothing to choose from a list.",
+  "{0}への書き込みが途中で止まりました（{1}）。前の FW のまま動いています。「もう一度」を押すと、はじめから送り直します。":
+    "Sending to the {0} stopped ({1}). It still runs the previous firmware. Press Retry to send it again from the start.",
   "{0}のケーブルを外して、{1}を USB でつないでください。つなぐと自動で始まります（始まらないときは「{2}をつないだ」を押してください）。":
     "Unplug the {0} and connect the {1} over USB. It starts by itself (if it does not, press “{2} connected”).",
   "はじめての更新では、途中でブラウザの一覧から選ぶ操作があります。書き込み中のキーボードは使えないので、マウスやほかのキーボードを用意してください。":

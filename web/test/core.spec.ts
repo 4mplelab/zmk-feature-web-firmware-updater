@@ -21,6 +21,12 @@ import {
 } from "../src/core/web-firmware-updater";
 import { setText } from "../src/core/text";
 import { Updater, type Step } from "../src/core/updater";
+import {
+  crc32,
+  selfUpdate,
+  windowSelfCall,
+  type SelfCall,
+} from "../src/core/self-update";
 
 function uf2(start: number, size = 300): Uint8Array {
   const data = new Uint8Array(size).map((_, i) => i & 0xff),
@@ -491,6 +497,51 @@ describe("the steps (demo, nothing written)", () => {
     ]);
   });
 
+  test("as a self-update version: the other half through the connected one, then it; no port to pick", async () => {
+    const vias: string[] = [];
+    const u = new Updater(
+      {
+        central: "right",
+        folder: null,
+        wipe: false,
+        rebootCentral: async () => {},
+        demo: { tag: "v9", self: true },
+      },
+      () => {
+        const s = u.step;
+        const v = s.at === "write" ? `${s.side}:${s.via}` : s.at;
+        if (vias[vias.length - 1] !== v) vias.push(v);
+      }
+    );
+    await u.start();
+    expect(vias).toEqual(["prepare", "left:relay", "right:studio", "done"]);
+  });
+
+  test("as a self-update version, the other half by cable: plug, then over its port", async () => {
+    const u: Updater = new Updater(
+      {
+        central: "right",
+        folder: null,
+        wipe: false,
+        rebootCentral: async () => {},
+        demo: { tag: "v9", self: true },
+      },
+      () => {
+        if (
+          u.step.at === "write" &&
+          u.step.via === "relay" &&
+          !u.peripheralCable
+        )
+          u.usePeripheralCable();
+      }
+    );
+    await u.start();
+    expect(u.step).toEqual({ at: "plug", side: "left" });
+    await u.peripheralPlugged();
+    expect(u.step.at).toBe("done");
+    expect(u.done).toEqual(["right", "left"]);
+  });
+
   test("a unibody keyboard: done after its one write", async () => {
     const { u } = await run("unibody");
     expect(u.peripheral).toBeNull();
@@ -504,4 +555,257 @@ test("a UTC time is shown as the viewer's own day", () => {
   const want = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   expect(localDate(iso)).toBe(want);
   expect(localDate("not a date")).toBe("not a date");
+});
+
+describe("self-update (no bootloader)", () => {
+  /** A keyboard's halves as the firmware answers (src/self_update.c): `refuse` a half's BEGIN, `failAt` one DATA offset once. */
+  const keyboard = (opts: { refuse?: number[]; failAt?: number } = {}) => {
+    const halves = [0, 1].map(() => ({
+      size: 0,
+      crc: 0,
+      got: [] as number[],
+      applied: false,
+    }));
+    const ops: string[] = [];
+    let failAt = opts.failAt;
+    const call: SelfCall = async (p) => {
+      const dv = new DataView(p.buffer, p.byteOffset, p.length);
+      const [op, target] = [p[0], p[1]];
+      const a = dv.getUint32(2, true),
+        b = dv.getUint32(6, true);
+      const h = halves[target];
+      let err = 0;
+      if (op === 1) {
+        if (opts.refuse?.includes(target)) err = -134;
+        else if (dv.getUint32(10, true) !== 0x27000) err = -14;
+        else Object.assign(h, { size: a, crc: b, got: [] });
+      } else if (op === 2) {
+        const piece = p.subarray(10);
+        if (a === failAt) {
+          failAt = undefined;
+          err = -28; // the keyboard could not write it (not a lost answer: not sent again)
+        } else if (a + piece.length <= h.got.length) {
+          // already here (sent again): as the firmware, taken without writing it twice
+        } else if (a !== h.got.length) err = -22;
+        else h.got.push(...piece);
+      } else if (op === 3 || op === 4) {
+        err =
+          h.got.length === h.size && crc32(Uint8Array.from(h.got)) === h.crc
+            ? 0
+            : -77;
+        if (op === 4 && !err) h.applied = true;
+      }
+      ops.push(`${target}:${op}${err ? `!${err}` : ""}`);
+      const out = new Uint8Array(5);
+      out[0] = op;
+      new DataView(out.buffer).setInt32(1, err, true);
+      return out;
+    };
+    return { halves, ops, call };
+  };
+  const image = (n: number, seed: number) => ({
+    start: 0x27000,
+    data: Uint8Array.from({ length: n }, (_, i) => (i * 7 + seed) & 0xff),
+  });
+  const plan = (call: SelfCall, rebootCentral = async () => {}) => ({
+    central: "right" as const,
+    folder: null,
+    wipe: false,
+    files: {
+      right: {
+        tag: "v9",
+        side: "right" as const,
+        name: "",
+        image: image(1000, 1),
+      },
+      left: {
+        tag: "v9",
+        side: "left" as const,
+        name: "",
+        image: image(700, 2),
+      },
+    },
+    self: { call, relay: true },
+    rebootCentral,
+  });
+
+  test("the other half first (through the connected one), then the connected half; no port", async () => {
+    const kb = keyboard();
+    const vias: string[] = [];
+    const u = new Updater(plan(kb.call), () => {
+      if (
+        u.step.at === "write" &&
+        vias[vias.length - 1] !== `${u.step.side}:${u.step.via}`
+      )
+        vias.push(`${u.step.side}:${u.step.via}`);
+    });
+    await u.start();
+    expect(u.error).toBe("");
+    expect(u.step.at).toBe("done");
+    expect(vias).toEqual(["left:relay", "right:studio"]);
+    expect(u.done).toEqual(["left", "right"]);
+    expect(kb.halves.map((h) => h.applied)).toEqual([true, true]);
+  });
+
+  test("a half that cannot: the other half over its cable afterwards", async () => {
+    const kb = keyboard({ refuse: [1] });
+    const u = new Updater(plan(kb.call), () => {});
+    await u.start();
+    expect(u.step).toEqual({ at: "plug", side: "left" });
+    expect(kb.halves[0].applied).toBe(true);
+  });
+
+  test("the connected half cannot: its bootloader instead", async () => {
+    const kb = keyboard({ refuse: [0] });
+    const reboot = jest.fn(async () => {});
+    const u = new Updater(plan(kb.call, reboot), () => {});
+    await u.start();
+    expect(kb.halves[1].applied).toBe(true);
+    expect(reboot).toHaveBeenCalledWith(false);
+  });
+
+  test("a failed piece stops it; again sends that half from the start, not the finished one", async () => {
+    const kb = keyboard({ failAt: 192 * 2 });
+    const u = new Updater(plan(kb.call), () => {});
+    await u.start();
+    expect(u.error).toMatch(/途中で止まりました/);
+    expect(kb.halves[1].applied).toBe(false);
+    await u.retry();
+    expect(u.error).toBe("");
+    expect(u.step.at).toBe("done");
+    expect(kb.halves.map((h) => h.applied)).toEqual([true, true]);
+  });
+
+  test("a lost answer or a relay timeout is sent again; the piece is not written twice", async () => {
+    const kb = keyboard();
+    let n = 0;
+    const flaky: SelfCall = async (p, ms) => {
+      n++;
+      if (n === 5) throw Error("no answer in 15000 ms"); // lost before the keyboard got it
+      if (n === 9) {
+        await kb.call(p, ms); // the keyboard took it, its answer was lost
+        throw Error("no answer in 15000 ms");
+      }
+      if (n === 12) {
+        const out = new Uint8Array(5);
+        out[0] = p[0];
+        new DataView(out.buffer).setInt32(1, -116, true); // the other half did not answer in time
+        return out;
+      }
+      return kb.call(p, ms);
+    };
+    const u = new Updater(plan(flaky), () => {});
+    await u.start();
+    expect(u.error).toBe("");
+    expect(u.step.at).toBe("done");
+    expect(kb.halves.map((h) => h.applied)).toEqual([true, true]);
+  });
+
+  test("the connected half's last step lost on the way: sent again", async () => {
+    const kb = keyboard();
+    let lostOnce = false;
+    const drop: SelfCall = async (p, ms) => {
+      if (p[0] === 4 && p[1] === 0 && !lostOnce) {
+        lostOnce = true;
+        throw Error("no answer in 8000 ms");
+      }
+      return kb.call(p, ms);
+    };
+    const u = new Updater(plan(drop), () => {});
+    await u.start();
+    expect(u.step.at).toBe("done");
+    expect(kb.halves[0].applied).toBe(true);
+  });
+
+  test("no answer to the connected half's last step: it is restarting, so it is done", async () => {
+    const kb = keyboard();
+    const quiet: SelfCall = async (p, ms) => {
+      const out = await kb.call(p, ms);
+      if (p[0] === 4 && p[1] === 0) throw Error("the connection closed");
+      return out;
+    };
+    const u = new Updater(plan(quiet), () => {});
+    await u.start();
+    expect(u.step.at).toBe("done");
+  });
+
+  test("an answer that never comes stops it after a few tries", async () => {
+    const kb = keyboard();
+    const dead: SelfCall = async (p, ms) => {
+      if (
+        p[0] === 2 &&
+        new DataView(p.buffer, p.byteOffset).getUint32(2, true) === 192
+      )
+        throw Error("no answer in 15000 ms");
+      return kb.call(p, ms);
+    };
+    const u = new Updater(plan(dead), () => {});
+    await u.start();
+    expect(u.error).toMatch(/no answer/);
+    expect(kb.halves[1].applied).toBe(false);
+  });
+
+  test("the other half over its cable instead: the relay stops, the connected half is done, then plug", async () => {
+    const kb = keyboard();
+    let u: Updater | null = null;
+    let pieces = 0;
+    const watch: SelfCall = async (p, ms) => {
+      if (p[0] === 2 && p[1] === 1 && ++pieces === 3) u!.usePeripheralCable();
+      return kb.call(p, ms);
+    };
+    u = new Updater(plan(watch), () => {});
+    await u.start();
+    expect(u.error).toBe("");
+    expect(u.step).toEqual({ at: "plug", side: "left" });
+    expect(kb.halves[1].applied).toBe(false);
+    expect(kb.halves[0].applied).toBe(true);
+    expect(pieces).toBe(3);
+  });
+
+  test("over a half's own port: the window's lines, the copy with a fresh nonce", async () => {
+    const kb = keyboard();
+    const lines: string[] = [];
+    const window = {
+      async ask(line: string) {
+        lines.push(line.split(" ").slice(0, 3).join(" "));
+        if (line === "zfu1 info")
+          return "zfu1 info side=left;version=v9;compat=1;nonce=1a2b3c4d";
+        const [, , what, ...args] = line.split(" ");
+        const p = new Uint8Array(10 + 192);
+        const dv = new DataView(p.buffer);
+        p[0] = { begin: 1, data: 2, check: 3, apply: 4 }[what]!;
+        let n = 10;
+        if (what === "begin") {
+          dv.setUint32(2, parseInt(args[0], 16), true);
+          dv.setUint32(6, parseInt(args[1], 16), true);
+          dv.setUint32(10, parseInt(args[2], 16), true);
+          n = 14;
+        } else if (what === "data") {
+          dv.setUint32(2, parseInt(args[0], 16), true);
+          const bytes = Uint8Array.from(atob(args[1]), (c) => c.charCodeAt(0));
+          p.set(bytes, 10);
+          n = 10 + bytes.length;
+        } else if (what === "apply" && args[0] !== "1a2b3c4d")
+          return "zfu1 self -13";
+        const answer = await kb.call(p.subarray(0, n), 1000);
+        return `zfu1 self ${new DataView(answer!.buffer).getInt32(1, true)}`;
+      },
+    };
+    await selfUpdate(windowSelfCall(window), 0, image(500, 3), () => {});
+    expect(kb.halves[0].applied).toBe(true);
+    expect(lines[0]).toBe("zfu1 self begin");
+    expect(lines.slice(-2)).toEqual(["zfu1 info", "zfu1 self apply"]);
+  });
+
+  test("an image built for another address is refused at the start", async () => {
+    const kb = keyboard();
+    await expect(
+      selfUpdate(
+        kb.call,
+        0,
+        { start: 0x26000, data: new Uint8Array(8) },
+        () => {}
+      )
+    ).rejects.toMatchObject({ atStart: true, code: -14 });
+  });
 });
