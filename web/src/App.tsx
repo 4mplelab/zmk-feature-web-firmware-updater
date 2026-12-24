@@ -101,6 +101,9 @@ export default function App() {
   const [, rerender] = useReducer((x) => x + 1, 0);
   const [demo, setDemo] = useState(false);
   const [plan, setPlan] = useState<UpdatePlan | null>(null);
+  // The first one stays until it is closed: the button behind it keeps the focus, and pressing it again would put
+  // another plan under the open screen, which then shows nothing of the update that is running.
+  const openPlan = (next: UpdatePlan) => setPlan((open) => open ?? next);
   const [layout, setLayout] = useState<Halves | null>(null);
   const [theme, setTheme] = useState<Theme>(savedTheme);
   useEffect(() => {
@@ -151,7 +154,7 @@ export default function App() {
           <Keyboard
             demo
             onDisconnect={() => setDemo(false)}
-            onUpdate={setPlan}
+            onUpdate={openPlan}
           />
         ) : (
           // No automatic reconnect: it opens a port by itself, and a click on "USB でつなぐ" while it is still
@@ -187,7 +190,7 @@ export default function App() {
               </section>
             )}
             renderConnected={({ disconnect }) => (
-              <Keyboard onDisconnect={disconnect} onUpdate={setPlan} />
+              <Keyboard onDisconnect={disconnect} onUpdate={openPlan} />
             )}
           />
         )}

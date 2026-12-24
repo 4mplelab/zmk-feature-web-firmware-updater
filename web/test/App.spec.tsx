@@ -74,6 +74,29 @@ test("the update goes on when the keyboard's screen goes away (the connected hal
   jest.useRealTimers();
 });
 
+test("the button pressed again behind the open update: the update on the screen stays the one that runs", async () => {
+  jest.useFakeTimers();
+  render(<App />);
+  fireEvent.click(
+    screen.getByText(/キーボードなしで試す|Try without a keyboard/)
+  );
+  // It keeps the focus behind the update, so Enter or Space presses it again.
+  const button = screen.getByRole("button", { name: /^最新にする$|^Update$/ });
+  fireEvent.click(button);
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(3000);
+  });
+  fireEvent.click(button);
+  expect(screen.getByText(/無線で送っています|wirelessly/)).toBeInTheDocument();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(14000);
+  });
+  expect(
+    screen.getByText(/v1.1.0にしました|Updated to v1.1.0/)
+  ).toBeInTheDocument();
+  jest.useRealTimers();
+});
+
 test("the other half's version: a warning only when the central should have relayed it", () => {
   const right = (relay?: boolean) => ({
     side: "right" as const,
