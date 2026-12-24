@@ -25,6 +25,72 @@ const LIST_QUIET_MS = 600;
 const LIST_MAX_WAIT_MS = 8000;
 
 /**
+ * The module's settings as the keyboard lists them (FwSettings.list): `call` sends a request to
+ * zmk-feature-custom-settings, `listen` hears that subsystem's notifications until the function it returns is called.
+ */
+export async function listSettings(
+  call: (request: Request) => Promise<Response | null>,
+  listen: (heard: (payload: Uint8Array) => void) => () => void,
+  moduleIndex: number,
+  key?: string
+): Promise<{ key: string; source: number; text: string }[]> {
+  const found: { key: string; source: number; text: string }[] = [];
+  let finish: () => void = () => {};
+  const done = new Promise<void>((resolve) => (finish = resolve));
+  let quiet: ReturnType<typeof setTimeout> | undefined,
+    max: ReturnType<typeof setTimeout> | undefined;
+  let responded = false;
+  const restart = () => {
+    if (!responded) return;
+    clearTimeout(quiet);
+    quiet = setTimeout(finish, LIST_QUIET_MS);
+  };
+  const off = listen((payload) => {
+    const s = Notification.decode(payload).setting;
+    if (
+      s?.kind !== SettingNotificationKind.SETTING_NOTIFICATION_KIND_LIST_ITEM ||
+      !s.setting
+    )
+      return;
+    const item = s.setting;
+    if (
+      item.customSubsystemIndex !== moduleIndex ||
+      (key !== undefined && item.key !== key)
+    )
+      return;
+    found.push({
+      key: item.key ?? "",
+      source: item.source ?? 0,
+      text: item.value?.stringValue ?? "",
+    });
+    restart();
+  });
+  try {
+    const resp = await call({
+      listSettings: {
+        scope: {
+          customSubsystemIndex: moduleIndex,
+          ...(key !== undefined ? { key } : {}),
+          source: SOURCE_ALL,
+        },
+        requireMeta: false,
+        requireDefault: false,
+      },
+    });
+    if (resp?.error) throw new Error(resp.error.message || "List failed");
+    responded = true;
+    max = setTimeout(finish, LIST_MAX_WAIT_MS);
+    restart();
+    await done;
+  } finally {
+    off();
+    clearTimeout(quiet);
+    clearTimeout(max);
+  }
+  return found;
+}
+
+/**
  * The module's settings (FwSettings) over the Studio connection, through zmk-feature-custom-settings. null until the
  * keyboard's subsystems are known; `available` false when the firmware has no zmk-feature-web-firmware-updater.
  */
@@ -45,67 +111,18 @@ export function useFwSettings(): {
   const settings = useMemo<FwSettings | null>(() => {
     if (!zmkApp || !subsystem || moduleIndex === undefined) return null;
     return {
-      async list(key) {
-        const found: { key: string; source: number; text: string }[] = [];
-        let finish: () => void = () => {};
-        const done = new Promise<void>((resolve) => (finish = resolve));
-        let quiet: ReturnType<typeof setTimeout> | undefined,
-          max: ReturnType<typeof setTimeout> | undefined;
-        let responded = false;
-        const restart = () => {
-          if (!responded) return;
-          clearTimeout(quiet);
-          quiet = setTimeout(finish, LIST_QUIET_MS);
-        };
-        const off = zmkApp.onNotification({
-          type: "custom",
-          subsystemIndex: subsystem.index,
-          callback: (notification) => {
-            const s = Notification.decode(notification.payload).setting;
-            if (
-              s?.kind !==
-                SettingNotificationKind.SETTING_NOTIFICATION_KIND_LIST_ITEM ||
-              !s.setting
-            )
-              return;
-            const item = s.setting;
-            if (
-              item.customSubsystemIndex !== moduleIndex ||
-              (key !== undefined && item.key !== key)
-            )
-              return;
-            found.push({
-              key: item.key ?? "",
-              source: item.source ?? 0,
-              text: item.value?.stringValue ?? "",
-            });
-            restart();
-          },
-        });
-        try {
-          const resp = await call({
-            listSettings: {
-              scope: {
-                customSubsystemIndex: moduleIndex,
-                ...(key !== undefined ? { key } : {}),
-                source: SOURCE_ALL,
-              },
-              requireMeta: false,
-              requireDefault: false,
-            },
-          });
-          if (resp?.error) throw new Error(resp.error.message || "List failed");
-          responded = true;
-          max = setTimeout(finish, LIST_MAX_WAIT_MS);
-          restart();
-          await done;
-        } finally {
-          off();
-          clearTimeout(quiet);
-          clearTimeout(max);
-        }
-        return found;
-      },
+      list: (key) =>
+        listSettings(
+          call,
+          (heard) =>
+            zmkApp.onNotification({
+              type: "custom",
+              subsystemIndex: subsystem.index,
+              callback: (notification) => heard(notification.payload),
+            }),
+          moduleIndex,
+          key
+        ),
       async write(key, source, value) {
         // MEMORY: the bootloader request must never stay in flash.
         const resp = await call({

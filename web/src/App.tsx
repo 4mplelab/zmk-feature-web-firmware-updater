@@ -41,6 +41,7 @@ import { SOFTDEVICE_NAME } from "./core/serial-dfu";
 import { Updater, type UpdatePlan } from "./core/updater";
 import { SELF_FEATURE } from "./core/self-update";
 import { useFwSettings } from "./useFwSettings";
+import { readVersionsOverUsb } from "./verify";
 import { halvesOf, readLayout, type LayoutKey } from "./layout";
 
 type Halves = Partial<Record<Side, LayoutKey[]>>;
@@ -324,7 +325,8 @@ function Keyboard({
     if (!central) return;
     onUpdate({
       central: central.side,
-      folder,
+      // Files chosen by hand are not the published list's: their version is not compared after the update.
+      folder: files ? null : folder,
       files,
       wipe,
       product: kb.product || undefined,
@@ -336,6 +338,9 @@ function Keyboard({
         if (!demo && settings)
           await requestBootloader(settings, SOURCE_LOCAL, w);
       },
+      // After a self-update: the versions, over the port the connected half came back on.
+      verify: (port) =>
+        port ? readVersionsOverUsb(port) : Promise.reject(Error("no port")),
       ...(demo
         ? {
             demo: {
@@ -1016,7 +1021,9 @@ function UpdateDialog({
         {t`${tag ?? ""}にしました。`}
         <br />
         <span className="muted small">
-          {t("つなぎ直すと、版を確かめられます。")}
+          {updater.verified
+            ? t("キーボードから版を読み直して、確かめました。")
+            : t("つなぎ直すと、版を確かめられます。")}
         </span>
       </>
     );

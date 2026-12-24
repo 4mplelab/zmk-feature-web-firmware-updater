@@ -138,6 +138,8 @@ const en: Record<string, string> = {
   閉じる: "Close",
   "{0}にしました。": "Updated to {0}.",
   "つなぎ直すと、版を確かめられます。": "Reconnect to check the versions.",
+  "キーボードから版を読み直して、確かめました。":
+    "The versions were read back from the keyboard and checked.",
   "デモです。キーボードには何も書き込みません。":
     "This is a demo: nothing is written to a keyboard.",
   // the core parts
