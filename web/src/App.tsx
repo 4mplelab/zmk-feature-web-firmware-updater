@@ -919,7 +919,11 @@ function UpdateDialog({
   // A stage that failed has stopped: 「やめる」 and 「もう一度」 show again (a failed write kept them hidden).
   const busy =
     !error &&
-    (step.at === "prepare" || step.at === "reboot" || step.at === "write");
+    (step.at === "prepare" ||
+      step.at === "reboot" ||
+      step.at === "write" ||
+      step.at === "apply" ||
+      step.at === "verify");
   const percent =
     step.at === "write" && step.progress
       ? Math.round((step.progress.sent / step.progress.total) * 100)
@@ -929,6 +933,9 @@ function UpdateDialog({
   const stateOf = (
     side: Side
   ): { state: "wait" | "now" | "done"; label: string } => {
+    if (step.at === "apply" && step.side === side)
+      return { state: "now", label: t("書き換え中") };
+    if (step.at === "verify") return { state: "now", label: t("確認中") };
     if (step.at === "done" || updater.done.includes(side))
       return { state: "done", label: t("完了") };
     // Before a half is named (preparing), the connected one is the one at work.
@@ -988,6 +995,16 @@ function UpdateDialog({
       ) : (
         t`${sideName(step.side)}に書き込んでいます。ケーブルを抜かないでください。`
       )
+    ) : step.at === "apply" ? (
+      <>
+        {t`${sideName(step.side)}が新しい FW に書き換えています。終わるまで、ケーブルを抜かず、電源も切らないでください（あと約 ${step.left} 秒）。`}
+        <br />
+        <span className="muted small">
+          {t`途中で電源が切れると、${sideName(step.side)}は書き込みモードになります。そのときは、出てきたドライブに${sideName(step.side)}用の .uf2 をコピーすると戻せます。`}
+        </span>
+      </>
+    ) : step.at === "verify" ? (
+      t`${sideName(central)}につなぎ直して、版を確かめています…`
     ) : step.at === "plug" ? (
       <>
         {t`${sideName(central)}は終わりました。`}
@@ -1041,7 +1058,9 @@ function UpdateDialog({
                         ? "100%"
                         : state === "now" && step.at === "write"
                           ? `${percent}%`
-                          : "0%",
+                          : state === "now" && step.at === "apply"
+                            ? "100%"
+                            : "0%",
                   }}
                 />
               </div>

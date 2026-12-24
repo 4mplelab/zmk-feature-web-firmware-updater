@@ -506,15 +506,27 @@ describe("the steps (demo, nothing written)", () => {
         wipe: false,
         rebootCentral: async () => {},
         demo: { tag: "v9", self: true },
+        waits: { copyMs: () => 50 },
       },
       () => {
         const s = u.step;
-        const v = s.at === "write" ? `${s.side}:${s.via}` : s.at;
+        const v =
+          s.at === "write"
+            ? `${s.side}:${s.via}`
+            : s.at === "apply"
+              ? `apply:${s.side}`
+              : s.at;
         if (vias[vias.length - 1] !== v) vias.push(v);
       }
     );
     await u.start();
-    expect(vias).toEqual(["prepare", "left:relay", "right:studio", "done"]);
+    expect(vias).toEqual([
+      "prepare",
+      "left:relay",
+      "right:studio",
+      "apply:right",
+      "done",
+    ]);
   });
 
   test("as a self-update version, the other half by cable: plug, then over its port", async () => {
@@ -525,6 +537,7 @@ describe("the steps (demo, nothing written)", () => {
         wipe: false,
         rebootCentral: async () => {},
         demo: { tag: "v9", self: true },
+        waits: { copyMs: () => 50 },
       },
       () => {
         if (
@@ -607,7 +620,82 @@ describe("self-update (no bootloader)", () => {
     start: 0x27000,
     data: Uint8Array.from({ length: n }, (_, i) => (i * 7 + seed) & 0xff),
   });
-  const plan = (call: SelfCall, rebootCentral = async () => {}) => ({
+  /**
+   * The computer's serial ports, with the connected half's: it goes when that half restarts (after it took its copy)
+   * and comes back `after` ms later as a new port: the keyboard, its bootloader (its power was cut), or nothing.
+   * `extra`: other ports (the other half plugged in).
+   */
+  const usb = {
+    comesBack: "keyboard" as "keyboard" | "bootloader" | "nothing",
+    after: 50,
+    extra: [] as SerialPort[],
+    ports: [] as SerialPort[],
+    restarts: 0,
+    /** The browser gives the same port object back when it comes back (else a new one). */
+    same: false,
+  };
+  // No small serial port on the connected half: opening it to ask "zfu1 info" gets no answer.
+  const centralPort = () =>
+    ({
+      getInfo: () => ({ usbVendorId: 0x1d50, usbProductId: 0x615e }),
+      open: async () => {
+        throw Error("no window");
+      },
+    }) as unknown as SerialPort;
+  const bootPort = () =>
+    ({
+      getInfo: () => ({ usbVendorId: 0x2886, usbProductId: 0x45 }),
+      open: async () => {
+        throw Error("the bootloader (not written in these tests)");
+      },
+    }) as unknown as SerialPort;
+  beforeEach(() => {
+    Object.assign(usb, {
+      comesBack: "keyboard",
+      after: 50,
+      extra: [],
+      ports: [centralPort()],
+      restarts: 0,
+      same: false,
+    });
+    Object.defineProperty(navigator, "serial", {
+      value: { getPorts: async () => [...usb.ports, ...usb.extra] },
+      configurable: true,
+    });
+  });
+  /** The connected half takes its copy (APPLY to this half, accepted): it restarts. */
+  const restarting =
+    (call: SelfCall): SelfCall =>
+    async (p, ms) => {
+      let out: Uint8Array | null = null;
+      try {
+        out = await call(p, ms);
+        return out;
+      } finally {
+        // Accepted (or taken with its answer lost): an answer with an error leaves it running.
+        const refused = out && new DataView(out.buffer).getInt32(1, true) !== 0;
+        if (p[0] === 4 && p[1] === 0 && !refused) restart();
+      }
+    };
+  const restart = () => {
+    usb.restarts++;
+    const was = usb.ports[0];
+    usb.ports = [];
+    setTimeout(() => {
+      usb.ports =
+        usb.comesBack === "keyboard"
+          ? [usb.same ? was : centralPort()]
+          : usb.comesBack === "bootloader"
+            ? [bootPort()]
+            : [];
+    }, usb.after);
+  };
+  const plan = (
+    call: SelfCall,
+    rebootCentral = async () => {},
+    copyMs = 0
+  ) => ({
+    waits: { copyMs: () => copyMs, restartMs: 600 },
     central: "right" as const,
     folder: null,
     wipe: false,
@@ -625,7 +713,7 @@ describe("self-update (no bootloader)", () => {
         image: image(700, 2),
       },
     },
-    self: { call, relay: true },
+    self: { call: restarting(call), relay: true },
     rebootCentral,
   });
 
@@ -795,6 +883,235 @@ describe("self-update (no bootloader)", () => {
     expect(kb.halves[0].applied).toBe(true);
     expect(lines[0]).toBe("zfu1 self begin");
     expect(lines.slice(-2)).toEqual(["zfu1 info", "zfu1 self apply"]);
+  });
+
+  test("after the connected half takes the copy: shown as copying until its port is back, then done", async () => {
+    const kb = keyboard();
+    usb.after = 1300;
+    const seen: string[] = [];
+    // the right half's estimate is 3 s (its image is 1000 bytes), the other half's is over
+    const p = plan(kb.call);
+    p.waits.copyMs = (n: number) => (n === 1000 ? 3000 : 0);
+    const u = new Updater(p, () => {
+      const s = u.step;
+      const v = s.at === "apply" ? `apply:${s.side}` : s.at;
+      if (seen[seen.length - 1] !== v) seen.push(v);
+    });
+    const t0 = Date.now();
+    await u.start();
+    expect(u.error).toBe("");
+    expect(seen.slice(-2)).toEqual(["apply:right", "done"]);
+    // done when it was back (1.3 s), not when the estimate (3 s) ran out
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(1300);
+    expect(Date.now() - t0).toBeLessThan(2900);
+  });
+
+  test("its port back as the same port object (once it went): done too", async () => {
+    usb.same = true;
+    usb.after = 300;
+    const u = new Updater(plan(keyboard().call), () => {});
+    await u.start();
+    expect(u.error).toBe("");
+    expect(u.step.at).toBe("done");
+  });
+
+  test("its port back as its bootloader (its power was cut while copying): written there instead", async () => {
+    const kb = keyboard();
+    usb.comesBack = "bootloader";
+    const seen: string[] = [];
+    const u = new Updater(plan(kb.call), () => {
+      const s = u.step;
+      const v =
+        s.at === "write" ? `write:${s.side}:${s.via ?? "bootloader"}` : s.at;
+      if (seen[seen.length - 1] !== v) seen.push(v);
+    });
+    await u.start();
+    expect(seen).toContain("apply");
+    expect(seen[seen.length - 1]).toBe("write:right:bootloader");
+    expect(u.done).not.toContain("right");
+    expect(u.error).toMatch(/bootloader/); // this test's port cannot be opened
+  });
+
+  test("nothing back: said so, and 「もう一度」 looks for its bootloader", async () => {
+    const kb = keyboard();
+    usb.comesBack = "nothing";
+    const u = new Updater(plan(kb.call), () => {});
+    await u.start();
+    expect(u.error).toMatch(
+      /右手が起動しませんでした。.*「もう一度」を押すと書き直します/
+    );
+    expect(u.done).toEqual(["left"]);
+    usb.ports = [bootPort()];
+    await u.retry();
+    expect(u.step).toMatchObject({ at: "write", side: "right" });
+  });
+
+  test("the other half plugged in too: its restart is not taken for the connected half's", async () => {
+    const kb = keyboard();
+    const left = halfPort(keyboard());
+    usb.after = 800;
+    // only the connected half waits (its image is 1000 bytes): the other half's estimate is over at once
+    const p = plan(kb.call);
+    p.waits.copyMs = (n: number) => (n === 1000 ? 2000 : 0);
+    const u = new Updater(p, () => {
+      // the other half's port appears (as new) while the connected half is copying
+      if (u.step.at === "apply" && !usb.extra.length) usb.extra = [left];
+    });
+    const t0 = Date.now();
+    await u.start();
+    expect(u.step.at).toBe("done");
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(800);
+  });
+
+  test("the versions are read again after the connected half is back", async () => {
+    let given: SerialPort | null = null;
+    const versioned = (
+      read: () => Promise<Partial<Record<"left" | "right", string>>>
+    ) => ({
+      ...plan(keyboard().call),
+      folder: "https://example.com/fw/",
+      verify: (port: SerialPort | null) => {
+        given = port;
+        return read();
+      },
+    });
+    let u = new Updater(
+      versioned(async () => ({ left: "v9", right: "v9" })),
+      () => {}
+    );
+    await u.start();
+    expect(u.error).toBe("");
+    expect(u.step.at).toBe("done");
+    expect(u.unverified).toBe(false);
+    expect(u.verified).toBe(true);
+    expect(given).toBe(usb.ports[0]); // the port it came back on
+
+    usb.ports = [centralPort()];
+    u = new Updater(
+      versioned(async () => ({ left: "v9", right: "v8" })),
+      () => {}
+    );
+    await u.start();
+    expect(u.error).toMatch(/右手の版が v8 のままです/);
+    expect(u.done).toEqual(["left"]); // 「もう一度」 sends the right half again
+
+    usb.ports = [centralPort()];
+    u = new Updater(
+      versioned(async () => {
+        throw Error("locked");
+      }),
+      () => {}
+    );
+    await u.start();
+    expect(u.error).toBe("");
+    expect(u.step.at).toBe("done");
+    expect(u.unverified).toBe(true);
+    expect(u.verified).toBe(false);
+  });
+
+  test("the other half cannot: the cable change is asked for only after the connected half has restarted", async () => {
+    const kb = keyboard({ refuse: [1] });
+    const seen: string[] = [];
+    const u = new Updater(plan(kb.call, undefined, 300), () => {
+      if (seen[seen.length - 1] !== u.step.at) seen.push(u.step.at);
+    });
+    await u.start();
+    expect(seen.slice(-2)).toEqual(["apply", "plug"]);
+  });
+
+  /** A half's small serial port that answers "zfu1 info" and "zfu1 self …" as the firmware does. */
+  const halfPort = (kb: ReturnType<typeof keyboard>, side = "left") => {
+    const replies: string[] = [];
+    let wake: (() => void) | null = null;
+    const answer = async (line: string) => {
+      if (line === "zfu1 info")
+        return `zfu1 info side=${side};version=v9;compat=1;product=LisM;features=zfu1,self1;nonce=1a2b3c4d`;
+      const [, , what, ...args] = line.split(" ");
+      const p = new Uint8Array(10 + 192);
+      const dv = new DataView(p.buffer);
+      p[0] = { begin: 1, data: 2, check: 3, apply: 4 }[what]!;
+      let n = 10;
+      if (what === "begin") {
+        dv.setUint32(2, parseInt(args[0], 16), true);
+        dv.setUint32(6, parseInt(args[1], 16), true);
+        dv.setUint32(10, parseInt(args[2], 16), true);
+        n = 14;
+      } else if (what === "data") {
+        dv.setUint32(2, parseInt(args[0], 16), true);
+        const bytes = Uint8Array.from(atob(args[1]), (c) => c.charCodeAt(0));
+        p.set(bytes, 10);
+        n = 10 + bytes.length;
+      }
+      const out = await kb.call(p.subarray(0, n), 1000);
+      return `zfu1 self ${new DataView(out!.buffer).getInt32(1, true)}`;
+    };
+    return {
+      getInfo: () => ({ usbVendorId: 0x1d50, usbProductId: 0x615e }),
+      open: async () => {},
+      close: async () => {},
+      setSignals: async () => {},
+      writable: {
+        getWriter: () => ({
+          write: async (b: Uint8Array) => {
+            replies.push(
+              (await answer(new TextDecoder().decode(b).trim())) + "\n"
+            );
+            wake?.();
+          },
+          releaseLock: () => {},
+        }),
+      },
+      readable: {
+        getReader: () => ({
+          read: async () => {
+            while (!replies.length) await new Promise<void>((r) => (wake = r));
+            return {
+              done: false,
+              value: new TextEncoder().encode(replies.shift()!),
+            };
+          },
+          cancel: async () => {},
+          releaseLock: () => {},
+        }),
+      },
+    } as unknown as SerialPort;
+  };
+
+  test("over the other half's own cable: done once it is back on its port; not back, the .uf2 way out is shown", async () => {
+    for (const comesBack of [true, false]) {
+      usb.ports = [centralPort()];
+      usb.extra = [];
+      const kb = keyboard({ refuse: [1] });
+      const leftKb = keyboard();
+      const port = halfPort(leftKb);
+      // the connected half stays plugged in: its port answers, but it is not the left
+      const rightPort = halfPort(keyboard(), "right");
+      const seen: string[] = [];
+      const u: Updater = new Updater(
+        { ...plan(kb.call, undefined, 300), product: "LisM" },
+        () => {
+          if (seen[seen.length - 1] !== u.step.at) seen.push(u.step.at);
+          // the half restarts after taking the copy: its port goes away, and comes back when it has started
+          if (u.step.at === "apply" && u.step.side === "left")
+            usb.extra = comesBack ? [port] : [rightPort];
+        }
+      );
+      await u.start();
+      expect(u.step).toEqual({ at: "plug", side: "left" });
+      usb.extra = [port];
+      await u.peripheralPlugged();
+      expect(leftKb.halves[0].applied).toBe(true);
+      expect(seen[seen.length - 1]).toBe(comesBack ? "done" : "apply");
+      if (comesBack) {
+        expect(u.error).toBe("");
+        expect(u.step.at).toBe("done");
+      } else {
+        expect(u.error).toMatch(
+          /左手が起動しませんでした。.*\.uf2 をコピーすると戻せます/
+        );
+        expect(u.step.at).toBe("apply");
+      }
+    }
   });
 
   test("an image built for another address is refused at the start", async () => {

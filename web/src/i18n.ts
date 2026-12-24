@@ -97,6 +97,20 @@ const en: Record<string, string> = {
   "{0}に書き込んでいます。ケーブルを抜かないでください。":
     "Writing the {0}. Do not unplug the cable.",
   "{0}は終わりました。": "The {0} is done.",
+  書き換え中: "Installing",
+  確認中: "Checking",
+  "{0}につなぎ直して、版を確かめています…":
+    "Connecting to the {0} again to check the versions…",
+  "{0}が起動しませんでした。{1}が書き込みモードになっていたら、「もう一度」を押すと書き直します（.uf2 をコピーしても戻せます）。":
+    "The {0} did not start. If the {1} is in write mode, press Retry to write it again (copying the .uf2 also recovers it).",
+  "{0}の版が {1} のままです（{2} になっていません）。「もう一度」を押すと、はじめから送り直します。":
+    "The {0} is still {1} (not {2}). Press Retry to send it again from the start.",
+  "{0}が新しい FW に書き換えています。終わるまで、ケーブルを抜かず、電源も切らないでください（あと約 {1} 秒）。":
+    "The {0} is installing the new firmware. Do not unplug the cable or turn it off until it is done (about {1} s left).",
+  "途中で電源が切れると、{0}は書き込みモードになります。そのときは、出てきたドライブに{1}用の .uf2 をコピーすると戻せます。":
+    "If it loses power now, the {0} stays in write mode. Then copy the {1}'s .uf2 to the drive that appears to recover it.",
+  "{0}が起動しませんでした。{1}が書き込みモード（USB のドライブ）になっていたら、そのドライブに{2}用の .uf2 をコピーすると戻せます。":
+    "The {0} did not start. If the {1} is in write mode (a USB drive), copy the {2}'s .uf2 to that drive to recover it.",
   "{0}を通して、{1}に無線で送っています。両手とも電源を切らないでください。":
     "Sending to the {1} wirelessly, through the {0}. Keep both halves powered.",
   "{0}のケーブルは要りません。送り終えると{1}が再起動し、続けて{2}を更新します。":

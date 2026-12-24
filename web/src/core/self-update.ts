@@ -33,6 +33,15 @@ const ETIMEDOUT = -116,
   EBUSY = -16,
   EIO = -5; // an empty answer
 
+/**
+ * How long a half takes, after its answer to "apply", to copy the image over itself and start it (ms): src/self_update.c
+ * erases and writes each 4 KB page of the nRF52840 (85 ms + 42 ms at most), then checks and restarts. A power cut in
+ * this time leaves the half in its bootloader (the .uf2 can be copied there), so the screen says to keep it plugged in.
+ */
+export function selfCopyMs(bytes: number): number {
+  return Math.ceil(bytes / 4096) * 150 + 5000;
+}
+
 /** The keyboard refused an operation (`code`: its negative errno). */
 export class SelfUpdateError extends Error {
   readonly op: number;

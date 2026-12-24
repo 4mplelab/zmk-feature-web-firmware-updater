@@ -32,6 +32,7 @@ import {
   SELF_FEATURE,
   SELF_OTHER,
   SELF_THIS,
+  selfCopyMs,
   selfUpdate,
   SelfUpdateError,
   SelfUpdateStopped,
@@ -65,6 +66,17 @@ export interface UpdatePlan {
    * version, else as a write-mode version).
    */
   demo?: { tag: string; self?: boolean };
+  /**
+   * Tests: how long a half copies its image after a self-update (default selfCopyMs; the demo 2 s), and how long a
+   * half updated over its own cable is waited for on its port afterwards (default 15 s).
+   */
+  waits?: { copyMs?: (bytes: number) => number; restartMs?: number };
+  /**
+   * After the connected half updated itself and came back on USB (`port`: the port it came back on; null in the demo
+   * or without Web Serial): connect to it again and read every half's version (by side). Without it, or when it fails,
+   * the update is done without reading them.
+   */
+  verify?: (port: SerialPort | null) => Promise<Partial<Record<Side, string>>>;
 }
 
 export type Step =
@@ -81,6 +93,13 @@ export type Step =
        */
       via?: "studio" | "relay" | "usb";
     }
+  /**
+   * A half that took its image over itself (self-update) is copying it and restarting: it must keep its power until
+   * then (a cut leaves it in its bootloader). `left`: seconds still to wait.
+   */
+  | { at: "apply"; side: Side; left: number }
+  /** The connected half has restarted: connecting to it again to read the versions. */
+  | { at: "verify" }
   | { at: "plug"; side: Side }
   | { at: "done" };
 
@@ -93,6 +112,14 @@ export class Updater {
   readonly peripheral: Side | null;
   /** The halves already written, in order. */
   done: Side[] = [];
+  /** The halves copying their new image over themselves (self-update): when each is done (Date.now() ms). */
+  private applying: Partial<Record<Side, number>> = {};
+  /** The port the connected half came back on after updating itself. */
+  private backOn: SerialPort | null = null;
+  /** Set when the versions could not be read after the update (it is done, they were not checked). */
+  unverified = false;
+  /** Set when every written half's version was read again after the update, and is the new one. */
+  verified = false;
   /** The person chose to plug the other half in (faster than through the connected half): the relay stops. */
   peripheralCable = false;
   private started = false;
@@ -306,6 +333,7 @@ export class Updater {
     const peripheral = this.peripheral;
     if (peripheral) await this.demoWrite(peripheral, "relay");
     await this.demoWrite(central, "studio");
+    await this.settle();
     this.set(
       peripheral && !this.done.includes(peripheral)
         ? { at: "plug", side: peripheral }
@@ -327,6 +355,46 @@ export class Updater {
       await pause(via === "relay" ? 160 : 40);
     }
     this.done.push(side);
+    this.applying[side] = Date.now() + (this.plan.waits?.copyMs?.(0) ?? 2000);
+  }
+
+  /**
+   * Waits until every half that took its image over itself has copied it and restarted, showing which one and how long
+   * is left ("apply"): before saying the update is done, and before asking to unplug the connected half. A half updated
+   * over its own cable (`cable`) must also come back on it: else it is in its bootloader (its power was cut).
+   */
+  private async settle(cable?: Side) {
+    for (;;) {
+      const now = Date.now();
+      // The connected half first (its cable is the one to keep in), then the one that takes longest.
+      const waiting = (Object.entries(this.applying) as [Side, number][])
+        .filter(([, until]) => until > now)
+        .sort(
+          (a, b) =>
+            Number(b[0] === this.plan.central) -
+              Number(a[0] === this.plan.central) || b[1] - a[1]
+        )[0];
+      if (!waiting) break;
+      const [side, until] = waiting;
+      this.set({ at: "apply", side, left: Math.ceil((until - now) / 1000) });
+      await pause(Math.min(1000, until - now));
+    }
+    if (!cable || this.plan.demo) return;
+    // It restarted: its port is there again and answers (the browser may use it still, the same device).
+    const end = Date.now() + (this.plan.waits?.restartMs ?? 15000);
+    for (; Date.now() < end; await pause(500)) {
+      for (const p of (await navigator.serial.getPorts()).filter((q) =>
+        portMatches(q, KEYBOARD_FILTERS)
+      )) {
+        const info = parseWindowReply(
+          await askWindow(p, WINDOW_INFO).catch(() => "")
+        );
+        if (info?.side === cable) return;
+      }
+    }
+    throw Error(
+      t`${sideName(cable)}が起動しませんでした。${sideName(cable)}が書き込みモード（USB のドライブ）になっていたら、そのドライブに${sideName(cable)}用の .uf2 をコピーすると戻せます。`
+    );
   }
 
   /** The connected half into its bootloader, then written there. */
@@ -359,6 +427,7 @@ export class Updater {
       });
     }
     if (!this.done.includes(plan.central)) {
+      await this.remember();
       try {
         await this.selfWrite(plan.central, SELF_THIS);
       } catch (e) {
@@ -366,12 +435,110 @@ export class Updater {
         await this.rebootCentral();
         return;
       }
+      // The connected half is copying now: not unplugged (the "plug" step asks for that) until it has restarted.
+      if (!(await this.centralBack())) return;
     }
-    this.set(
-      peripheral && !this.done.includes(peripheral)
-        ? { at: "plug", side: peripheral }
-        : { at: "done" }
-    );
+    await this.settle();
+    const plug = peripheral && !this.done.includes(peripheral);
+    if (!plug) await this.verifyVersions();
+    this.set(plug ? { at: "plug", side: peripheral } : { at: "done" });
+  }
+
+  /**
+   * The connected half after it took its image: shown as copying until its USB port comes back. Back as the keyboard:
+   * true. In its bootloader instead (its power was cut while copying): written there, and false (that wrote it and
+   * set the next step). Neither: an error; 「もう一度」 looks for its bootloader.
+   */
+  private async centralBack(): Promise<boolean> {
+    const side = this.plan.central;
+    if (this.plan.demo || !("serial" in navigator)) {
+      await this.settle();
+      return true;
+    }
+    const until = this.applying[side] ?? 0;
+    const end = until + (this.plan.waits?.restartMs ?? 15000);
+    let boot: SerialPort | null = null;
+    // Its port goes when it restarts. A port that comes back is a new one; one the browser keeps counts once it went.
+    let gone = false;
+    for (;;) {
+      const now = Date.now();
+      const ports = await navigator.serial.getPorts();
+      if (
+        this.before.some(
+          (p) => portMatches(p, KEYBOARD_FILTERS) && !ports.includes(p)
+        )
+      )
+        gone = true;
+      const fresh = ports.filter((p) => !this.before.includes(p));
+      const keyboards = ports.filter(
+        (p) => portMatches(p, KEYBOARD_FILTERS) && (gone || fresh.includes(p))
+      );
+      if (await this.isCentral(keyboards)) {
+        delete this.applying[side];
+        return true;
+      }
+      boot = fresh.find((p) => portMatches(p, BOOTLOADER_FILTERS)) ?? null;
+      if (boot || now >= end) break;
+      this.set({
+        at: "apply",
+        side,
+        left: Math.max(1, Math.ceil((until - now) / 1000)),
+      });
+      await pause(500);
+    }
+    delete this.applying[side];
+    this.done = this.done.filter((s) => s !== side);
+    this.resume = () => this.bootloaderPort(side);
+    if (!boot)
+      throw Error(
+        t`${sideName(side)}が起動しませんでした。${sideName(side)}が書き込みモードになっていたら、「もう一度」を押すと書き直します（.uf2 をコピーしても戻せます）。`
+      );
+    await this.bootloaderPort(side, boot);
+    return false;
+  }
+
+  /** One of these new keyboard ports is the connected half (the other half answers "zfu1 info" with its side). */
+  private async isCentral(ports: SerialPort[]): Promise<boolean> {
+    for (const p of ports) {
+      const info = parseWindowReply(
+        await askWindow(p, WINDOW_INFO).catch(() => "")
+      );
+      if (!info || info.side === this.plan.central) {
+        this.backOn = p;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** After a self-update: the halves' versions, read again over a new connection (when the screen can). */
+  private async verifyVersions() {
+    const { verify } = this.plan;
+    if (!verify || this.plan.demo) return;
+    this.set({ at: "verify" });
+    let read: Partial<Record<Side, string>>;
+    try {
+      read = await verify(this.backOn);
+    } catch {
+      this.unverified = true;
+      return;
+    }
+    // Only against the published list's version: a file chosen by hand may be named otherwise.
+    if (!this.plan.folder) return;
+    for (const side of this.done) {
+      const want = this.firmware[side]?.tag;
+      const got = read[side];
+      if (got === undefined) this.unverified = true;
+      else if (want && got !== want) {
+        // 「もう一度」 sends that half again.
+        this.done = this.done.filter((s) => s !== side);
+        this.resume = () => this.selfStage();
+        throw Error(
+          t`${sideName(side)}の版が ${got} のままです（${want} になっていません）。「もう一度」を押すと、はじめから送り直します。`
+        );
+      }
+    }
+    this.verified = !this.unverified;
   }
 
   /**
@@ -417,6 +584,9 @@ export class Updater {
       );
     }
     this.done.push(side);
+    this.applying[side] =
+      Date.now() +
+      (this.plan.waits?.copyMs ?? selfCopyMs)(ready.image.data.length);
   }
 
   /**
@@ -441,6 +611,7 @@ export class Updater {
       if (this.plan.demo) {
         if (this.plan.demo.self) {
           await this.demoWrite(side, "usb");
+          await this.settle();
           this.set({ at: "done" });
           return;
         }
@@ -527,6 +698,7 @@ export class Updater {
     } finally {
       await window.close();
     }
+    await this.settle(side);
     this.set({ at: "done" });
     return true;
   }
