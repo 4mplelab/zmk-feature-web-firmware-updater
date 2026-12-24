@@ -18,6 +18,9 @@ test("the demo: both halves, the newest version, and an update to the end", asyn
   fireEvent.click(
     screen.getByRole("button", { name: /^最新にする$|^Update$/ })
   );
+  fireEvent.click(
+    screen.getByRole("button", { name: /^更新する$|^Start the update$/ })
+  );
   // As a self-update version: the other half through the connected one, nothing to pick, no cable change.
   await act(async () => {
     await jest.advanceTimersByTimeAsync(3000);
@@ -30,6 +33,33 @@ test("the demo: both halves, the newest version, and an update to the end", asyn
   expect(
     screen.getByText(/v1.1.0にしました|Updated to v1.1.0/)
   ).toBeInTheDocument();
+  jest.useRealTimers();
+});
+
+test("the update asks first, and starts nothing when it is cancelled", async () => {
+  jest.useFakeTimers();
+  render(<App />);
+  fireEvent.click(
+    screen.getByText(/キーボードなしで試す|Try without a keyboard/)
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: /^最新にする$|^Update$/ })
+  );
+  expect(
+    screen.getByText(/v1.1.0 に更新しますか？|firmware to v1.1.0\?/)
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/USB ケーブルを抜かないで|unplug the USB cable/)
+  ).toBeInTheDocument();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(5000);
+  });
+  expect(screen.queryByText(/無線で送っています|wirelessly/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^やめる$|^Cancel$/ }));
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(5000);
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
   jest.useRealTimers();
 });
 
@@ -64,6 +94,9 @@ test("the update goes on when the keyboard's screen goes away (the connected hal
   fireEvent.click(
     screen.getByRole("button", { name: /^最新にする$|^Update$/ })
   );
+  fireEvent.click(
+    screen.getByRole("button", { name: /^更新する$|^Start the update$/ })
+  );
   // As when the connection ends: the keyboard's screen is gone.
   fireEvent.click(screen.getByRole("button", { name: /^切断$|^Disconnect$/ }));
   expect(screen.queryByText("v0.9.0")).toBeNull();
@@ -83,10 +116,16 @@ test("the button pressed again behind the open update: the update on the screen 
   // It keeps the focus behind the update, so Enter or Space presses it again.
   const button = screen.getByRole("button", { name: /^最新にする$|^Update$/ });
   fireEvent.click(button);
+  fireEvent.click(
+    screen.getByRole("button", { name: /^更新する$|^Start the update$/ })
+  );
   await act(async () => {
     await jest.advanceTimersByTimeAsync(3000);
   });
   fireEvent.click(button);
+  fireEvent.click(
+    screen.getByRole("button", { name: /^更新する$|^Start the update$/ })
+  );
   expect(screen.getByText(/無線で送っています|wirelessly/)).toBeInTheDocument();
   await act(async () => {
     await jest.advanceTimersByTimeAsync(14000);

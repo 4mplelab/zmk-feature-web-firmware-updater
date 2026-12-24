@@ -68,6 +68,19 @@ const en: Record<string, string> = {
   "残したい設定は、先にバックアップしてください。":
     "Back up anything you want to keep first.",
   消して最新にする: "Erase and update",
+  "FW を {0} に更新しますか？": "Update the firmware to {0}?",
+  "{0} をもう一度書き込みますか？": "Write {0} again?",
+  "選んだ FW を書き込みますか？": "Write the chosen firmware?",
+  "「完了」が出るまで、電源を切らず、USB ケーブルを抜かないでください。":
+    "Until “Done” appears, do not switch the keyboard off or unplug the USB cable.",
+  "画面に案内が出るまで、USB ケーブルを抜かず、電源も切らないでください。":
+    "Do not unplug the USB cable or switch the keyboard off until the screen tells you to.",
+  "終わるまで数分かかります。その間、キーボードを使えないことがあります。":
+    "It takes a few minutes, and the keyboard may not work during that time.",
+  "ほかのアプリで変えて、まだ保存していない設定は消えます。":
+    "Settings changed in another app and not saved yet will be lost.",
+  更新する: "Start the update",
+  書き込む: "Write",
   やめる: "Cancel",
   "FW のファイルを選んで書き込む": "Choose firmware files and write them",
   クリックしてファイルを選ぶ: "Click to choose a file",

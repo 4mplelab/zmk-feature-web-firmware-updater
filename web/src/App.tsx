@@ -249,7 +249,11 @@ function Keyboard({
     undefined
   );
   const [error, setError] = useState("");
-  const [confirmWipe, setConfirmWipe] = useState(false);
+  /** What was pressed, asked about before it starts: once it runs, the cable must stay in until it ends. */
+  const [asked, setAsked] = useState<{
+    wipe: boolean;
+    files?: Partial<Record<Side, ReadyFirmware>>;
+  } | null>(null);
 
   useEffect(() => {
     if (demo || !settings) return;
@@ -428,7 +432,7 @@ function Keyboard({
             <button
               className={allLatest ? "wide" : "primary wide"}
               disabled={!manifest || !central}
-              onClick={() => update(false)}
+              onClick={() => setAsked({ wipe: false })}
             >
               {allLatest ? t("もう一度書き込む") : t("最新にする")}
             </button>
@@ -490,7 +494,7 @@ function Keyboard({
             <button
               className="danger"
               disabled={!manifest}
-              onClick={() => setConfirmWipe(true)}
+              onClick={() => setAsked({ wipe: true })}
             >
               {t("設定を消して最新にする")}
             </button>
@@ -498,32 +502,68 @@ function Keyboard({
           <More quiet summary={t("FW のファイルを選んで書き込む")}>
             <TestFiles
               sides={sides}
-              onWrite={(files) => update(false, files)}
+              onWrite={(files) => setAsked({ wipe: false, files })}
             />
           </More>
         </div>
       )}
 
-      {confirmWipe && (
+      {asked && (
         <Modal>
-          <h2>{t("設定を消して最新にしますか？")}</h2>
-          <p>
-            {t("両手の設定をすべて消してから、最新の FW を書き込みます。")}
-            <br />
-            {t("キーマップ・コンボ・マクロ・Bluetooth の登録なども消えます。")}
-            <br />
-            {t("残したい設定は、先にバックアップしてください。")}
+          <h2>
+            {asked.wipe
+              ? t("設定を消して最新にしますか？")
+              : asked.files
+                ? t("選んだ FW を書き込みますか？")
+                : allLatest
+                  ? t`${manifest?.tag ?? ""} をもう一度書き込みますか？`
+                  : t`FW を ${manifest?.tag ?? ""} に更新しますか？`}
+          </h2>
+          {asked.wipe && (
+            <p>
+              {t("両手の設定をすべて消してから、最新の FW を書き込みます。")}
+              <br />
+              {t(
+                "キーマップ・コンボ・マクロ・Bluetooth の登録なども消えます。"
+              )}
+              <br />
+              {t("残したい設定は、先にバックアップしてください。")}
+            </p>
+          )}
+          <p className="notice warn">
+            {self && !asked.wipe
+              ? t(
+                  "「完了」が出るまで、電源を切らず、USB ケーブルを抜かないでください。"
+                )
+              : t(
+                  "画面に案内が出るまで、USB ケーブルを抜かず、電源も切らないでください。"
+                )}
           </p>
+          {!asked.wipe && (
+            <p>
+              {t(
+                "終わるまで数分かかります。その間、キーボードを使えないことがあります。"
+              )}
+              <br />
+              {t("設定（キーマップ・コンボなど）は残ります。")}
+              <br />
+              {t("ほかのアプリで変えて、まだ保存していない設定は消えます。")}
+            </p>
+          )}
           <div className="row end">
-            <button onClick={() => setConfirmWipe(false)}>{t("やめる")}</button>
+            <button onClick={() => setAsked(null)}>{t("やめる")}</button>
             <button
-              className="danger solid"
+              className={asked.wipe ? "danger solid" : "primary"}
               onClick={() => {
-                setConfirmWipe(false);
-                update(true);
+                setAsked(null);
+                update(asked.wipe, asked.files);
               }}
             >
-              {t("消して最新にする")}
+              {asked.wipe
+                ? t("消して最新にする")
+                : asked.files || allLatest
+                  ? t("書き込む")
+                  : t("更新する")}
             </button>
           </div>
         </Modal>
